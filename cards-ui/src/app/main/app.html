@@ -35,6 +35,18 @@
     }
     }
   </main>
+} @else if (auth.status() === 'notApproved') {
+  <!-- Deployed, the site's gate shows its own waiting page instead; this is for local runs. -->
+  <main class="auth-screen">
+    <h1 class="welcome-title">Waiting for approval</h1>
+    <p>Your account ({{ auth.email() }}) needs an admin's approval before you can use {{ appName }}.
+      The admins have been sent your request, and you'll get an email when one of them decides.</p>
+    @if (auth.error()) {
+      <p class="auth-error" role="alert">{{ auth.error() }}</p>
+    }
+    <button mat-flat-button type="button" [disabled]="auth.busy()" (click)="auth.checkApproval()">Check again</button>
+    <button matButton="tonal" type="button" [disabled]="auth.busy()" (click)="auth.signOut()">Sign out</button>
+  </main>
 } @else {
 <mat-sidenav-container class="app-container">
   <mat-sidenav
@@ -134,6 +146,12 @@
           <mat-icon>manage_accounts</mat-icon>
           <span>Account details</span>
         </button>
+        @if (auth.restricted && auth.isAdmin()) {
+          <button mat-menu-item type="button" (click)="openAccess()">
+            <mat-icon>group</mat-icon>
+            <span>Manage access</span>
+          </button>
+        }
         <button mat-menu-item type="button" [disabled]="auth.busy()" (click)="auth.signOut()">
           <mat-icon>logout</mat-icon>
           <span>Sign out</span>

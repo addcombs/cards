@@ -86,17 +86,22 @@ if (-not (Test-Path 'node_modules')) {
 $cdk = @('exec', '--', 'cdk')
 $cdkArgs = @('--profile', $profileName, '-c', "certificateArn=$certArn", '-c', "hostedZoneId=$zoneId", '-c', "githubSubject=$subject")
 $deployLog = Join-Path $logs 'cdk-deploy.log'
-# CDK keeps its deploy assets in a bootstrap stack, one per account and region.
-if ($null -eq (Invoke-AwsCli @('cloudformation','describe-stacks','--stack-name','CDKToolkit') -AllowFail -Quiet)) {
-  Step "bootstrapping the CDK in $awsRegion (once per account and region)..."
-  Invoke-Npm @($cdk + @('bootstrap', "aws://$account/$awsRegion") + $cdkArgs) *>&1 | ForEach-Object { "$_" } | Set-Content $deployLog
-  if ($LASTEXITCODE -ne 0) { Pop-Location; Fail 'cdk bootstrap failed; see logs\cdk-deploy.log' }
+# CDK keeps its deploy assets in a bootstrap stack, one per account and region. A restricted site's
+# gate is a Lambda@Edge function, which CDK deploys from a stack of its own in us-east-1.
+$cdkRegions = @($awsRegion) + $(if ($restricted -and $awsRegion -ne $cloudFrontRegion) { @($cloudFrontRegion) } else { @() })
+foreach ($region in $cdkRegions) {
+  if ($null -eq (Invoke-AwsCli @('cloudformation','describe-stacks','--stack-name','CDKToolkit') -Region $region -AllowFail -Quiet)) {
+    Step "bootstrapping the CDK in $region (once per account and region)..."
+    Invoke-Npm @($cdk + @('bootstrap', "aws://$account/$region") + $cdkArgs) *>&1 | ForEach-Object { "$_" } | Set-Content $deployLog
+    if ($LASTEXITCODE -ne 0) { Pop-Location; Fail 'cdk bootstrap failed; see logs\cdk-deploy.log' }
+  }
 }
-Step 'deploying the stack (a new CloudFront distribution takes 5-15 minutes)...'
+Step 'deploying the stack (a new CloudFront distribution, or a change to its gate, takes 5-15 minutes)...'
 $outputs = Join-Path $logs 'cdk-outputs.json'
-# The output is not shown: CDK echoes parameter values, and these are the database login.
-$params = if ($accounts) { @('--parameters', "DatabaseUrl=$($db.DATABASE_URL)", '--parameters', "DatabaseUsername=$($db.DATABASE_USERNAME)", '--parameters', "DatabasePassword=$($db.DATABASE_PASSWORD)") } else { @() }
-Invoke-Npm @($cdk + @('deploy', '--require-approval', 'never', '--outputs-file', $outputs) + $cdkArgs + $params) *>&1 |
+# The output is not shown: CDK echoes parameter values, and these are the database login. They are
+# the app stack's (STACK:NAME=VALUE), as --all also deploys a restricted site's gate stack.
+$params = if ($accounts) { @('--parameters', "${app}:DatabaseUrl=$($db.DATABASE_URL)", '--parameters', "${app}:DatabaseUsername=$($db.DATABASE_USERNAME)", '--parameters', "${app}:DatabasePassword=$($db.DATABASE_PASSWORD)") } else { @() }
+Invoke-Npm @($cdk + @('deploy', '--all', '--require-approval', 'never', '--outputs-file', $outputs) + $cdkArgs + $params) *>&1 |
   ForEach-Object { "$_" } | Where-Object { $_ -notmatch 'Database(Url|Username|Password)' } | Set-Content $deployLog
 $code = $LASTEXITCODE
 Pop-Location
@@ -133,6 +138,23 @@ if ($accounts) {
   # --- 5. database ---
   & "$PSScriptRoot\apply-migrations.ps1"
   if ($LASTEXITCODE -ne 0) { Fail 'migrations failed; see logs\migrations.log' }
+}
+
+if ($restricted) {
+  # The stack makes the members group; the admins group may predate it, so it is made here.
+  if ($null -eq (Invoke-AwsCli @('cognito-idp','get-group','--user-pool-id',$out.UserPoolId,'--group-name','admins') -AllowFail -Quiet)) {
+    Invoke-AwsCli @('cognito-idp','create-group','--user-pool-id',$out.UserPoolId,'--group-name','admins','--description','Approve access requests and manage admins') | Out-Null
+    Step 'admins group created'
+  }
+  $adminCount = Invoke-AwsCli @('cognito-idp','list-users-in-group','--user-pool-id',$out.UserPoolId,'--group-name','admins','--query','length(Users)','--output','text')
+  if ($adminCount -eq '0' -and -not $project.access.admins) {
+    Step 'note: the site has no admins; add your email to project.json access.admins and run this again, then sign up (or, if you have an account, run scripts\add-card-admin.ps1)'
+  }
+  # A new SES account sends only to verified addresses until AWS grants production access.
+  $production = Invoke-AwsCli @('sesv2','get-account','--query','ProductionAccessEnabled','--output','text') -AllowFail -Quiet
+  if ($production -ne 'True') {
+    Step "note: SES is in its sandbox in $awsRegion, so access emails reach only verified addresses. Request production access in the SES console (Account dashboard > Request production access)."
+  }
 }
 
 if ($SkipDeploy) { Step "DONE (no deploy). https://$domain/ serves the UI after the next deploy from main."; Wait-Close; exit 0 }

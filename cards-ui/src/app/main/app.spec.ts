@@ -9,20 +9,35 @@ import { AuthService } from '../auth/auth.service';
 import { AccountService, AccountDetails } from './account/account.service';
 import { ApiStatusService } from './api-status/api-status.service';
 import { Card, CardService } from './cards/card.service';
+import { AccessService, Person } from './access/access.service';
 import { PANEL_STATE_STORAGE_KEY } from './cards/panel-state.service';
 import { PROJECT_SETTINGS } from '../project.settings';
 import { BRIGHTNESS_STORAGE_KEY } from '../theme/theme.service';
 
 describe('App', () => {
   const auth = {
-    status: signal<'loading' | 'notConfigured' | 'signedOut' | 'signedIn' | 'invalid'>('signedIn'),
+    status: signal<'loading' | 'notConfigured' | 'signedOut' | 'signedIn' | 'notApproved' | 'invalid'>('signedIn'),
     firstName: signal(''),
     email: signal('user@example.com'),
     error: signal(''),
     busy: signal(false),
     isAdmin: signal(false),
+    restricted: true,
     signIn: vi.fn(),
     signOut: vi.fn(),
+    checkApproval: vi.fn(),
+  };
+  const access = {
+    state: signal<'idle' | 'loading' | 'ready' | 'error'>('ready'),
+    requests: signal<Person[]>([]),
+    people: signal<Person[]>([]),
+    error: signal(''),
+    busy: signal<string | null>(null),
+    load: vi.fn(),
+    approve: vi.fn(async () => true),
+    reject: vi.fn(async () => true),
+    setAdmin: vi.fn(async () => true),
+    remove: vi.fn(async () => true),
   };
   const account = {
     state: signal<'idle' | 'loading' | 'ready' | 'missing' | 'error'>('ready'),
@@ -70,6 +85,9 @@ describe('App', () => {
     auth.firstName.set('');
     auth.busy.set(false);
     auth.isAdmin.set(false);
+    access.requests.set([]);
+    access.people.set([]);
+    access.busy.set(null);
     account.state.set('ready');
     account.details.set(null);
     account.editing.set(false);
@@ -90,6 +108,7 @@ describe('App', () => {
         { provide: AccountService, useValue: account },
         { provide: ApiStatusService, useValue: apiStatus },
         { provide: CardService, useValue: cards },
+        { provide: AccessService, useValue: access },
         { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
       ],
     }).compileComponents();
@@ -570,6 +589,80 @@ describe('App', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('on a restricted site', () => {
+    const jane: Person = { username: 'u-jane', email: 'jane@example.com', firstName: 'Jane', createdAt: '2026-12-01T00:00:00Z', admin: false };
+    const dialogButton = (label: string) =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.trim() === label);
+
+    afterEach(() => {
+      TestBed.inject(MatDialog).closeAll();
+      window.history.replaceState({}, '', '/');
+    });
+
+    it('offers Manage access only to admins', async () => {
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      const menuItems = () => {
+        (fixture.nativeElement.querySelector('button[aria-label="Profile"]') as HTMLButtonElement).click();
+        fixture.detectChanges();
+        const items = Array.from(document.querySelectorAll('.mat-mdc-menu-panel button')).map((b) => b.textContent?.trim());
+        (document.querySelector('.cdk-overlay-backdrop') as HTMLElement | null)?.click();
+        fixture.detectChanges();
+        return items;
+      };
+      expect(menuItems()).not.toContain('groupManage access');
+      auth.isAdmin.set(true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(menuItems()).toContain('groupManage access');
+    });
+
+    it('opens the access page from the emailed link, then drops ?access from the address', async () => {
+      window.history.replaceState({}, '', '/?access&tab=1');
+      auth.isAdmin.set(true);
+      access.requests.set([jane]);
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.querySelector('[role="dialog"] h1')?.textContent).toBe('Manage access');
+      expect(window.location.search).toBe('?tab=1');
+      expect(access.load).toHaveBeenCalled();
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Jane (jane@example.com)');
+
+      dialogButton('Approve')!.click();
+      expect(access.approve).toHaveBeenCalledWith(jane);
+
+      // Rejecting deletes the account, so it takes a second click.
+      dialogButton('Reject')!.click();
+      fixture.detectChanges();
+      expect(access.reject).not.toHaveBeenCalled();
+      dialogButton('Confirm reject')!.click();
+      expect(access.reject).toHaveBeenCalledWith(jane);
+    });
+
+    it('does not open the access page for someone who is not an admin', async () => {
+      window.history.replaceState({}, '', '/?access');
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it('tells someone who is not approved yet to wait, and lets them check again', () => {
+      auth.status.set('notApproved');
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Waiting for approval');
+      expect(fixture.nativeElement.querySelector('mat-sidenav-container')).toBeNull();
+      expect(cards.load).not.toHaveBeenCalled();
+      const buttons: HTMLButtonElement[] = Array.from(fixture.nativeElement.querySelectorAll('button'));
+      buttons.find((b) => b.textContent?.includes('Check again'))!.click();
+      expect(auth.checkApproval).toHaveBeenCalled();
+      buttons.find((b) => b.textContent?.includes('Sign out'))!.click();
+      expect(auth.signOut).toHaveBeenCalled();
+    });
   });
 
   it('explains that authentication must be configured before sign-in', () => {

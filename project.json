@@ -6,5 +6,6 @@
   "domain": { "apex": "acombs-dev.com", "host": "cards.acombs-dev.com" },
   "cognito": { "domainPrefix": "cards-acombs", "autoConfirm": true },
   "fileBuckets": { "photos": "images/photos" },
+  "access": { "restricted": true },
   "theme": { "primary": "#DC143C" }
 }

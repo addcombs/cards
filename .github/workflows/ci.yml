@@ -70,7 +70,8 @@ jobs:
           cache: maven
       - run: mvn --batch-mode --no-transfer-progress verify
 
-  # The CDK stack is deployed from scripts\provision.ps1, not from here; this only type-checks it.
+  # The CDK stack is deployed from scripts\provision.ps1, not from here; this only type-checks it
+  # and tests the code it deploys besides the API.
   infra:
     runs-on: ubuntu-latest
     defaults:
@@ -85,6 +86,8 @@ jobs:
           cache-dependency-path: infra/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      # The restricted-site gate (edge/) and access-request trigger (lambda/).
+      - run: npm test
 
   deploy-api:
     needs: [ui, api, infra]
@@ -237,5 +240,19 @@ jobs:
             --settings "file://$filled" --assets "file://$assets" --query ManagedLoginBranding.LastModifiedDate --output text
       - name: Check the live site
         run: |
-          curl --fail --silent --show-error --output /dev/null "https://$DOMAIN/"
+          if [ "$(jq -r '.access.restricted == true' project.json)" != true ]; then
+            curl --fail --silent --show-error --output /dev/null "https://$DOMAIN/"
+            exit 0
+          fi
+          # A restricted site's gate: a signed-out page load goes to Cognito's sign-in, and anything
+          # else (here the UI's own files) is refused, so nothing of the site reaches a stranger.
+          location=$(curl --silent --show-error --output /dev/null --write-out '%{redirect_url}' "https://$DOMAIN/")
+          case "$location" in
+            https://*.amazoncognito.com/oauth2/authorize\?*) echo "signed-out page load -> sign-in" ;;
+            *) echo "::error::https://$DOMAIN/ did not send a signed-out visitor to sign in (Location: $location)."; exit 1 ;;
+          esac
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header 'Sec-Fetch-Mode: no-cors' "https://$DOMAIN/index.html")
+          echo "signed-out file request: $status"
+          [ "$status" = 401 ] || { echo "::error::https://$DOMAIN/index.html returned $status to a signed-out request, not 401."; exit 1; }
           echo "::notice::Deployed https://$DOMAIN/"

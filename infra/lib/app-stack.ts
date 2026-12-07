@@ -10,6 +10,14 @@
 //                         a private bucket per entry, <app>-<name>-<account>, served by the site's
 //                         distribution at /<path>/*. Its files are uploaded apart from the UI, whose
 //                         bucket each UI deploy empties of anything not in the build.
+//   "access": { "restricted": true, "admins": ["you@example.com"] }
+//                         only people an admin approves can use the site. A Lambda@Edge gate
+//                         (edge\gate.js, in us-east-1 as Lambda@Edge requires) runs the sign-in and
+//                         serves nothing, UI or files, to anyone outside the members and admins
+//                         groups; the API refuses them too. Each new account emails the admins
+//                         (lambda\access-request), who approve or reject it on the site's access
+//                         page; SES sends the mail from no-reply@<host>. An email in "admins"
+//                         becomes an admin when it signs up, so the first admin needs no approval.
 //
 // Code versions belong to CI: the `live` alias starts at $LATEST, and each deploy from main
 // publishes a version (SnapStart's snapshot) and moves the alias to it. CloudFormation only touches
@@ -24,10 +32,16 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as ses from 'aws-cdk-lib/aws-ses';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
+import { copyFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export interface Project {
   name: string;
+  displayName?: string;
   aws: { profile: string; region: string };
   domain: { apex: string; host: string };
   /** Required unless accounts is false. */
@@ -36,7 +50,13 @@ export interface Project {
   accounts?: boolean;
   /** Bucket name -> the path the distribution serves it at, without slashes at either end. */
   fileBuckets?: Record<string, string>;
+  /** Only approved users may use the site; admins listed here are approved when they sign up. */
+  access?: { restricted?: boolean; admins?: string[] };
+  theme?: { primary?: string };
 }
+
+/** The Cognito groups of a restricted site: members may use it, admins may also approve and manage people. */
+export const MEMBERS_GROUP = 'members';
 
 export interface AppStackProps extends StackProps {
   project: Project;
@@ -54,7 +74,8 @@ export interface AppStackProps extends StackProps {
 }
 
 // Paths the API answers; everything else is the UI.
-const API_PATHS = ['/api/*', '/actuator/*', '/swagger-ui*', '/v3/api-docs*'];
+const API_DOC_PATHS = ['/swagger-ui*', '/v3/api-docs*'];
+const API_PATHS = ['/api/*', '/actuator/*', ...API_DOC_PATHS];
 
 type Keep = <T extends { applyRemovalPolicy(p: RemovalPolicy): void }>(r: T) => T;
 
@@ -78,8 +99,15 @@ export class AppStack extends Stack {
       if (!/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/.test(path)) throw new Error(`fileBuckets path '${path}': use folder names separated by /, with no / at either end.`);
     }
 
-    // --- sign-in ---
-    const signIn = accounts ? this.signIn(project, urls, keep) : undefined;
+    const restricted = project.access?.restricted === true;
+    if (restricted && !accounts) throw new Error('"access": { "restricted": true } needs sign-in; remove "accounts": false.');
+    const zone = route53.HostedZone.fromHostedZoneAttributes(this, 'Zone', { hostedZoneId: props.hostedZoneId, zoneName: project.domain.apex });
+
+    // --- sign-in, and who may use a restricted site ---
+    // A restricted site's gate receives Cognito's redirect at /auth/callback; the UI's own sign-in
+    // (used locally, at http://localhost:4200/) comes back to the page.
+    const signIn = accounts ? this.signIn(project, restricted ? [...urls, `https://${host}/auth/callback`] : urls, urls, keep) : undefined;
+    const access = restricted && signIn ? this.access(project, signIn, zone, keep) : undefined;
 
     // --- buckets ---
     const uiBucket = keep(new s3.Bucket(this, 'UiBucket', { bucketName: `${app}-ui-${this.account}`, blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL }));
@@ -128,9 +156,11 @@ export class AppStack extends Stack {
         // The UI and API now share an origin; this still covers http://localhost:4200 calling a deployed API.
         CORS_ALLOWED_ORIGINS: `https://${host}`,
         ...accountSettings,
+        ...access?.apiEnvironment,
         ...dbLogin,
       },
     }));
+    for (const statement of access?.apiStatements ?? []) apiRole.addToPolicy(statement);
     // CI publishes the versions SnapStart snapshots (see the top of this file).
     Annotations.of(api).acknowledgeWarning('@aws-cdk/aws-lambda:snapStartRequirePublish', 'CI publishes each version');
     const live = keep(new lambda.CfnAlias(this, 'Live', { functionName: api.functionName, name: 'live', functionVersion: '$LATEST' }));
@@ -181,6 +211,7 @@ export class AppStack extends Stack {
       origin: origins.S3BucketOrigin.withOriginAccessControl(bucket),
       viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
       cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+      edgeLambdas: access?.edgeLambdas,
     }]);
     this.uiOrigin = origins.S3BucketOrigin.withOriginAccessControl(uiBucket);
     this.distribution = new cloudfront.Distribution(this, 'Site', {
@@ -195,12 +226,15 @@ export class AppStack extends Stack {
         origin: this.uiOrigin,
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        edgeLambdas: access?.edgeLambdas,
       },
-      additionalBehaviors: Object.fromEntries([...API_PATHS.map((path): [string, cloudfront.BehaviorOptions] => [path, apiBehavior]), ...fileBehaviors]),
+      // A restricted site's gate also covers the API's docs; the API checks its own calls' tokens,
+      // and the health check stays public.
+      additionalBehaviors: Object.fromEntries([...API_PATHS.map((path): [string, cloudfront.BehaviorOptions] =>
+        [path, access && API_DOC_PATHS.includes(path) ? { ...apiBehavior, edgeLambdas: access.edgeLambdas } : apiBehavior]), ...fileBehaviors]),
     });
 
     // Alias records (unlike a CNAME, they also work at the apex).
-    const zone = route53.HostedZone.fromHostedZoneAttributes(this, 'Zone', { hostedZoneId: props.hostedZoneId, zoneName: project.domain.apex });
     const target = route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(this.distribution));
     new route53.ARecord(this, 'SiteA', { zone, recordName: `${host}.`, target });
     new route53.AaaaRecord(this, 'SiteAaaa', { zone, recordName: `${host}.`, target });
@@ -229,8 +263,106 @@ export class AppStack extends Stack {
     new CfnOutput(this, 'DistributionId', { value: this.distribution.distributionId });
   }
 
+  /**
+   * A restricted site's members group, the access-request trigger, the mail identity the trigger and
+   * the API send from, and the edge gate. Returns what the API and the distribution need.
+   */
+  private access(project: Project, signIn: { pool: cognito.UserPool; client: cognito.UserPoolClient }, zone: route53.IHostedZone, keep: Keep) {
+    const app = project.name;
+    const host = project.domain.host;
+    const siteName = project.displayName ?? app;
+    const siteUrl = `https://${host}/`;
+    const mailFrom = `no-reply@${host}`;
+    const admins = project.access?.admins ?? [];
+    for (const email of admins) {
+      if (!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(email)) throw new Error(`access.admins: '${email}' is not an email address.`);
+    }
+
+    // The admins group is not here: cards' predates this stack, so the trigger and
+    // scripts\provision.ps1 make it when it is missing.
+    keep(new cognito.CfnUserPoolGroup(this, 'Members', { userPoolId: signIn.pool.userPoolId, groupName: MEMBERS_GROUP, description: 'May use the site' }));
+
+    // Mail from no-reply@<host>: the domain signs it (DKIM records in Route 53), and DMARC is
+    // monitor-only. Until SES grants production access, it delivers only to verified addresses.
+    const mail = new ses.EmailIdentity(this, 'Mail', { identity: ses.Identity.domain(host) });
+    mail.dkimRecords.forEach((record, i) => new route53.CnameRecord(this, `MailDkim${i + 1}`, { zone, recordName: `${record.name}.`, domainName: record.value }));
+    new route53.TxtRecord(this, 'MailDmarc', { zone, recordName: `_dmarc.${host}.`, values: ['v=DMARC1; p=none'] });
+    // In the SES sandbox, sending also needs permission on each verified recipient's identity.
+    const sendMail = new iam.PolicyStatement({ actions: ['ses:SendEmail'], resources: [`arn:aws:ses:${this.region}:${this.account}:identity/*`] });
+
+    const triggerRole = keep(new iam.Role(this, 'AccessRequestRole', {
+      roleName: `${app}-access-request-lambda`,
+      assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
+      managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole')],
+    }));
+    const trigger = new lambda.Function(this, 'AccessRequest', {
+      functionName: `${app}-access-request`,
+      description: 'Cognito post-confirmation trigger: emails the admins about each new account; makes access.admins admins.',
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      handler: 'index.handler',
+      timeout: Duration.seconds(10),
+      role: triggerRole,
+      code: lambda.Code.fromAsset(join(__dirname, '..', 'lambda', 'access-request'), { exclude: ['*.test.*'] }),
+      environment: { SITE_NAME: siteName, SITE_URL: siteUrl, MAIL_FROM: mailFrom, ADMIN_EMAILS: admins.join(',') },
+    });
+    signIn.pool.addTrigger(cognito.UserPoolOperation.POST_CONFIRMATION, trigger);
+    // Not the role's default policy, which the function would depend on: the pool depends on the
+    // function (as its trigger), so the function must not depend on the pool.
+    new iam.Policy(this, 'AccessRequestPolicy', {
+      roles: [triggerRole],
+      statements: [
+        new iam.PolicyStatement({ actions: ['cognito-idp:ListUsersInGroup', 'cognito-idp:AdminAddUserToGroup', 'cognito-idp:CreateGroup'], resources: [signIn.pool.userPoolArn] }),
+        sendMail,
+      ],
+    });
+
+    // The gate's settings: what is known now goes in its config.json, and the IDs Cognito assigns
+    // in an SSM parameter it reads when it starts (edge\gate.js).
+    const parameter = `/${app}/gate-config`;
+    new ssm.StringParameter(this, 'GateConfig', {
+      parameterName: parameter,
+      description: `The user pool and client IDs of ${app}, for its Lambda@Edge gate`,
+      stringValue: this.toJsonString({ userPoolId: signIn.pool.userPoolId, clientId: signIn.client.userPoolClientId }),
+    });
+    const code = mkdtempSync(join(tmpdir(), `${app}-gate-`));
+    copyFileSync(join(__dirname, '..', 'edge', 'gate.js'), join(code, 'gate.js'));
+    writeFileSync(join(code, 'config.json'), JSON.stringify({
+      region: this.region,
+      parameter,
+      host,
+      siteName,
+      primary: project.theme?.primary ?? '#3F51B5',
+      cognitoDomain: `${project.cognito!.domainPrefix}.auth.${this.region}.amazoncognito.com`,
+    }, null, 2));
+    // CDK puts Lambda@Edge functions in a stack of their own in us-east-1.
+    const gate = new cloudfront.experimental.EdgeFunction(this, 'Gate', {
+      functionName: `${app}-gate`,
+      description: `The gate of ${app}: sign-in, and only approved users get the site`,
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: 'gate.handler',
+      memorySize: 128,
+      timeout: Duration.seconds(5),
+      code: lambda.Code.fromAsset(code),
+    });
+    gate.addToRolePolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [`arn:aws:ssm:${this.region}:*:parameter${parameter}`] }));
+
+    return {
+      edgeLambdas: [{ functionVersion: gate.currentVersion, eventType: cloudfront.LambdaEdgeEventType.VIEWER_REQUEST }],
+      apiEnvironment: { SITE_RESTRICTED: 'true', USER_POOL_ID: signIn.pool.userPoolId, SITE_NAME: siteName, SITE_URL: siteUrl, MAIL_FROM: mailFrom },
+      apiStatements: [
+        new iam.PolicyStatement({
+          actions: ['cognito-idp:ListUsers', 'cognito-idp:ListUsersInGroup', 'cognito-idp:AdminGetUser', 'cognito-idp:AdminListGroupsForUser',
+            'cognito-idp:AdminAddUserToGroup', 'cognito-idp:AdminRemoveUserFromGroup', 'cognito-idp:AdminDeleteUser'],
+          resources: [signIn.pool.userPoolArn],
+        }),
+        sendMail,
+      ],
+    };
+  }
+
   /** The user pool, its UI client and sign-in domain, and the optional auto-confirm trigger. */
-  private signIn(project: Project, urls: string[], keep: Keep) {
+  private signIn(project: Project, callbackUrls: string[], logoutUrls: string[], keep: Keep) {
     const app = project.name;
     const cognitoSettings = project.cognito!;
     const autoConfirm = cognitoSettings.autoConfirm
@@ -279,8 +411,8 @@ export class AppStack extends Stack {
       oAuth: {
         flows: { authorizationCodeGrant: true },
         scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
-        callbackUrls: urls,
-        logoutUrls: urls,
+        callbackUrls,
+        logoutUrls,
       },
       preventUserExistenceErrors: true,
       enableTokenRevocation: true,

@@ -8,7 +8,24 @@ for details.
 
 `project.json` holds the only per-app settings: name, display name, AWS profile and region, domain,
 Cognito domain prefix (with `autoConfirm`, so new accounts need no emailed code), the photo bucket
-(`fileBuckets.photos`) and theme colors.
+(`fileBuckets.photos`), `access` and theme colors.
+
+`"access": { "restricted": true }` means only people an admin approves can use the site; strangers get
+nothing, not even the UI or the photos:
+
+- A Lambda@Edge gate (`infra\edge\gate.js`, deployed in us-east-1) runs the sign-in with Cognito's
+  sign-in page (which has "Create account"), and serves the site only to the Cognito groups `members`
+  and `admins`. Anyone else signed in sees a "waiting for approval" page; the API refuses them too.
+- Each new account emails the admins (`infra\lambda\access-request`) a link to
+  https://cards.acombs-dev.com/?access, the access page (also Manage access in the profile menu).
+  There, admins approve or reject requests, make or unmake admins and remove people; each change
+  emails the person and the other admins. Rejecting or removing someone deletes their account, and the
+  last admin cannot be removed.
+- An email listed in `access.admins` becomes an admin when it signs up (the repository is public, so
+  the list is too). `scripts\add-card-admin.ps1` still makes an existing account an admin.
+- Mail comes from `no-reply@cards.acombs-dev.com` through SES. Until AWS grants the account
+  production access (SES console > Account dashboard > Request production access), SES delivers only
+  to verified addresses; `provision.ps1` says when that is so.
 
 `infra\` is a CDK app (TypeScript) with every AWS resource the app runs on: the user pool, client,
 sign-in domain and pre-sign-up trigger, the UI, photo and deploy buckets, the API's function, `live`

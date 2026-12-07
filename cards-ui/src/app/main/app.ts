@@ -18,6 +18,7 @@ import { AuthService } from '../auth/auth.service';
 import { RegistrationComponent } from '../auth/registration';
 import { AccountService } from './account/account.service';
 import { AccountDetailsComponent } from './account/account-details';
+import { AccessDialogComponent } from './access/access-dialog';
 import { ApiStatusService } from './api-status/api-status.service';
 import { Card, CardService, cardPhotoUrl, psaCertUrl } from './cards/card.service';
 import { CardEditComponent } from './cards/card-edit';
@@ -174,6 +175,22 @@ export class App {
         });
       });
     });
+
+    // The emails to admins link to https://<host>/?access, which opens the access page once.
+    effect(() => {
+      if (this.auth.status() !== 'signedIn' || !this.auth.isAdmin() || !this.auth.restricted) return;
+      untracked(() => {
+        const url = new URL(window.location.href);
+        if (!url.searchParams.has('access')) return;
+        url.searchParams.delete('access');
+        window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+        this.openAccess();
+      });
+    });
+  }
+
+  protected openAccess(): void {
+    this.dialog.open(AccessDialogComponent, { width: '640px', maxWidth: 'calc(100vw - 32px)' });
   }
 
   /** Side mode on wide screens; dismissible overlay on narrow screens. */

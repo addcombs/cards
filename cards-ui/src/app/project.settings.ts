@@ -5,6 +5,7 @@ export const PROJECT_SETTINGS = {
   displayName: 'Combs\' Corner Cards',
   developerName: 'Adam Combs',
   photosUrl: 'https://cards.acombs-dev.com/images/photos/',
+  restricted: true,
   auth: {
     userPoolId: 'us-east-2_tbL7X0zuE',
     userPoolClientId: '4fmkh15shot64a3r6r174mjcr9',

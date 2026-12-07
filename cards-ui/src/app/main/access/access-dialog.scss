@@ -1,0 +1,50 @@
+.access-content {
+  min-height: 240px;
+}
+
+.access-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+}
+
+.access-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.access-detail,
+.access-note,
+.access-empty {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.access-empty {
+  padding: 16px 0;
+}
+
+.access-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.access-remove {
+  color: var(--mat-sys-error);
+}
+
+.access-error {
+  color: var(--mat-sys-error);
+}

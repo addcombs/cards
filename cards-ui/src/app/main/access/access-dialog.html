@@ -1,0 +1,68 @@
+<h1 mat-dialog-title>Manage access</h1>
+<mat-dialog-content class="access-content">
+  @if (access.error()) {
+    <p class="access-error" role="alert">{{ access.error() }}</p>
+  }
+  @if (access.state() === 'loading' || access.state() === 'idle') {
+    <p aria-live="polite">Loading...</p>
+  } @else if (access.state() === 'error') {
+    <button mat-button type="button" (click)="access.load()">Try again</button>
+  } @else {
+    <mat-tab-group mat-stretch-tabs="false" animationDuration="0ms">
+      <mat-tab [label]="'Requests (' + access.requests().length + ')'">
+        @if (!access.requests().length) {
+          <p class="access-empty">No one is waiting for access to {{ appName }}.</p>
+        }
+        <ul class="access-list" aria-label="Requests for access">
+          @for (person of access.requests(); track person.username) {
+            <li>
+              <div class="access-who">
+                <span class="access-name">{{ name(person) }}</span>
+                @if (person.createdAt) {
+                  <span class="access-detail">Signed up {{ person.createdAt | date: 'mediumDate' }}</span>
+                }
+              </div>
+              <div class="access-actions">
+                <button mat-flat-button type="button" [disabled]="access.busy() !== null" (click)="approve(person)">Approve</button>
+                <button mat-button type="button" [disabled]="access.busy() !== null" (click)="confirm('reject', person)"
+                  [attr.aria-label]="isConfirming('reject', person) ? 'Confirm rejecting ' + person.email : 'Reject ' + person.email">
+                  {{ isConfirming('reject', person) ? 'Confirm reject' : 'Reject' }}
+                </button>
+              </div>
+            </li>
+          }
+        </ul>
+        <p class="access-note">Rejecting a request deletes the account; the person can sign up again.</p>
+      </mat-tab>
+      <mat-tab [label]="'People (' + access.people().length + ')'">
+        <ul class="access-list" aria-label="People with access">
+          @for (person of access.people(); track person.username) {
+            <li>
+              <div class="access-who">
+                <span class="access-name">{{ name(person) }}@if (isMe(person)) { (you)}</span>
+                <span class="access-detail">{{ person.admin ? 'Admin' : 'Member' }}</span>
+              </div>
+              <div class="access-actions">
+                @if (person.admin) {
+                  <button mat-button type="button" [disabled]="access.busy() !== null" (click)="confirm('unadmin', person)">
+                    {{ isConfirming('unadmin', person) ? 'Confirm' : 'Remove admin' }}
+                  </button>
+                } @else {
+                  <button mat-button type="button" [disabled]="access.busy() !== null" (click)="makeAdmin(person)">Make admin</button>
+                }
+                <button mat-button type="button" class="access-remove" [disabled]="access.busy() !== null" (click)="confirm('remove', person)"
+                  [attr.aria-label]="isConfirming('remove', person) ? 'Confirm removing ' + person.email : 'Remove ' + person.email">
+                  {{ isConfirming('remove', person) ? 'Confirm remove' : 'Remove' }}
+                </button>
+              </div>
+            </li>
+          }
+        </ul>
+        <p class="access-note">Removing someone deletes their account. Changes reach their session within an hour.</p>
+      </mat-tab>
+    </mat-tab-group>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>Close</button>
+</mat-dialog-actions>

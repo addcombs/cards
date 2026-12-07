@@ -29,21 +29,34 @@ import java.util.List;
 
 @Configuration
 public class AccountSecurityConfig {
-    /** The Cognito group whose members may edit the cards. */
+    /** The Cognito group whose members may edit the cards and, on a restricted site, manage who may use it. */
     public static final String ADMINS_GROUP = "admins";
+    /** On a restricted site, the Cognito group of the people an admin has approved. */
+    public static final String MEMBERS_GROUP = "members";
 
+    private static final String[] SIGNED_IN_PATHS = {"/api/account", "/api/account/**", "/api/cards", "/api/cards/**", "/api/access", "/api/access/**"};
+
+    /**
+     * Every listed path needs a signed-in user; on a restricted site (app.access.restricted), one in the
+     * members or admins group. Editing cards and managing access are for admins only.
+     */
     @Bean
     @Order(1)
-    SecurityFilterChain accountSecurity(HttpSecurity http) throws Exception {
+    SecurityFilterChain accountSecurity(HttpSecurity http, @Value("${app.access.restricted:false}") boolean restricted) throws Exception {
+        String admin = "GROUP_" + ADMINS_GROUP;
         return http
-                .securityMatcher("/api/account", "/api/account/**", "/api/cards", "/api/cards/**")
+                .securityMatcher(SIGNED_IN_PATHS)
                 .cors(Customizer.withDefaults())
                 // An explicit path matcher: given plain strings, Spring Security inspects the servlet's
                 // URL mappings, which the Lambda adapter leaves null, failing every request there.
-                .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/cards/**"))
-                        .hasAuthority("GROUP_" + ADMINS_GROUP)
-                        .anyRequest().authenticated())
+                .authorizeHttpRequests(authorize -> {
+                    authorize
+                            .requestMatchers(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/cards/**")).hasAuthority(admin)
+                            .requestMatchers(PathPatternRequestMatcher.withDefaults().matcher("/api/access/**")).hasAuthority(admin)
+                            .requestMatchers(PathPatternRequestMatcher.withDefaults().matcher("/api/access")).hasAuthority(admin);
+                    if (restricted) authorize.anyRequest().hasAnyAuthority(admin, "GROUP_" + MEMBERS_GROUP);
+                    else authorize.anyRequest().authenticated();
+                })
                 // Stateless bearer-token API: no session exists, so skip session-fixation protection.
                 // (On AWS Lambda the serverless request does not support changeSessionId, and
                 // the default protection fails every authenticated request there.)
@@ -81,14 +94,11 @@ public class AccountSecurityConfig {
     CorsConfigurationSource corsConfigurationSource(@Value("${app.cors.allowed-origins:}") List<String> allowedOrigins) {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(allowedOrigins.stream().map(String::trim).filter(origin -> !origin.isEmpty()).toList());
-        cors.setAllowedMethods(List.of("GET", "PUT"));
+        cors.setAllowedMethods(List.of("GET", "PUT", "POST", "DELETE"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         cors.setMaxAge(Duration.ofHours(1));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/api/account", cors);
-        source.registerCorsConfiguration("/api/account/**", cors);
-        source.registerCorsConfiguration("/api/cards", cors);
-        source.registerCorsConfiguration("/api/cards/**", cors);
+        for (String path : SIGNED_IN_PATHS) source.registerCorsConfiguration(path, cors);
         source.registerCorsConfiguration("/actuator/health", cors);
         return source;
     }

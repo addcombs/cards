@@ -20,10 +20,12 @@ vi.mock('aws-amplify/auth/cognito', () => ({
 }));
 vi.mock('aws-amplify/utils', () => ({
   Hub: { listen: mocks.listen },
-  sessionStorage: {},
+  sessionStorage: { kind: 'session' },
+  CookieStorage: class { constructor(readonly options: unknown) {} },
 }));
 import { AUTH_CONFIG } from './auth.config';
-import { AuthService } from './auth.service';
+import { AuthService, behindGate } from './auth.service';
+import { PROJECT_SETTINGS } from '../project.settings';
 
 describe('AuthService', () => {
   beforeEach(() => {
@@ -36,6 +38,7 @@ describe('AuthService', () => {
       redirectSignOut: ['http://localhost:4200/'],
     });
     window.sessionStorage.clear();
+    PROJECT_SETTINGS.restricted = false;
     mocks.fetchAuthSession.mockResolvedValue({});
     mocks.signInWithRedirect.mockResolvedValue(undefined);
     mocks.signOut.mockResolvedValue(undefined);
@@ -167,6 +170,32 @@ describe('AuthService', () => {
     expect(service.status()).toBe('signedOut');
     expect(service.error()).toContain('Sign-in failed');
     vi.restoreAllMocks();
+  });
+
+  it('on a restricted site, lets in only members and admins', async () => {
+    PROJECT_SETTINGS.restricted = true;
+    mocks.fetchAuthSession.mockResolvedValue({ tokens: { idToken: { payload: { email: 'new@example.com' } } } });
+    const service = new AuthService();
+    await vi.waitFor(() => expect(service.status()).toBe('notApproved'));
+    expect(service.email()).toBe('new@example.com');
+    // Locally there is no gate, so the session stays in session storage.
+    expect(mocks.setKeyValueStorage).toHaveBeenCalledWith({ kind: 'session' });
+
+    mocks.fetchAuthSession.mockResolvedValue({
+      tokens: { idToken: { payload: { email: 'new@example.com', 'cognito:groups': ['members'] } } },
+    });
+    await service.checkApproval();
+    expect(mocks.fetchAuthSession).toHaveBeenLastCalledWith({ forceRefresh: true });
+    expect(service.status()).toBe('signedIn');
+    expect(service.isAdmin()).toBe(false);
+    expect(service.busy()).toBe(false);
+  });
+
+  it('puts a restricted site behind its gate except locally', () => {
+    expect(behindGate(true, 'cards.acombs-dev.com')).toBe(true);
+    expect(behindGate(true, 'localhost')).toBe(false);
+    expect(behindGate(true, '127.0.0.1')).toBe(false);
+    expect(behindGate(false, 'cards.acombs-dev.com')).toBe(false);
   });
 
   it('surfaces errors returned by the OAuth redirect', async () => {

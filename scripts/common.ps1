@@ -21,7 +21,8 @@ $profileName = $project.aws.profile
 $awsRegion   = $project.aws.region
 $domain      = $project.domain.host
 $apex        = $project.domain.apex
-# ACM certificates used by CloudFront must be in us-east-1, whatever the app's region.
+# ACM certificates used by CloudFront must be in us-east-1, whatever the app's region, as must
+# Lambda@Edge functions (a restricted site's gate).
 $cloudFrontRegion = 'us-east-1'
 # The app's schema in the shared database: project.json database.schema, or else the app name in
 # lower case with other characters as underscores (project-1 -> project_1).
@@ -30,6 +31,8 @@ $dbSchema = if ($project.database.schema) { $project.database.schema } else { ($
 $javaPackage = 'com.acombsdev.' + ($app -replace '[^A-Za-z0-9]', '').ToLowerInvariant()
 # project.json "accounts": false is a public site with no sign-in or database (see infra\lib\app-stack.ts).
 $accounts = $project.accounts -ne $false
+# project.json "access": { "restricted": true, "admins": [...] }: only people an admin approves may use the site.
+$restricted = $accounts -and $project.access.restricted -eq $true
 # project.json "fileBuckets": { "<name>": "<path>" }: private buckets <app>-<name>-<account>, served at https://<host>/<path>/.
 $fileBuckets = [ordered]@{}
 if ($project.fileBuckets) { foreach ($p in $project.fileBuckets.PSObject.Properties) { $fileBuckets[$p.Name] = $p.Value } }
@@ -167,6 +170,7 @@ function Sync-UiConfig {
     "  ${key}Url: $(Ts "https://$domain/$($fileBuckets[$name])/"),"
   }
   $auth = if ($accounts) { @(
+    "  restricted: $(if ($restricted) { 'true' } else { 'false' }),",
     '  auth: {',
     "    userPoolId: $(Ts $ids.userPoolId),",
     "    userPoolClientId: $(Ts $ids.userPoolClientId),",
