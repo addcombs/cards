@@ -4,10 +4,10 @@ import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { Card, CardSide, cardPhotoUrl } from './card.service';
+import { CardSide, PhotographedCard, cardPhotoUrl } from './card.service';
 
 export interface CardZoomData {
-  card: Card;
+  card: PhotographedCard;
   side: CardSide;
 }
 

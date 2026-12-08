@@ -6,16 +6,18 @@ import { vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ fetchAuthSession: vi.fn() }));
 vi.mock('aws-amplify/auth', () => ({ fetchAuthSession: mocks.fetchAuthSession }));
 
-import { Card, CardService, cardPhotoUrl } from './card.service';
+import { Card, CardService, CardUpdate, cardPhotoUrl } from './card.service';
 import { PROJECT_SETTINGS } from '../../project.settings';
 
 describe('CardService', () => {
   let service: CardService;
   let http: HttpTestingController;
   const card: Card = {
-    photoId: '94481237', certNumber: '94481237', sport: 'Basketball', year: 1992, setName: 'Topps Gold',
+    id: 3, photoId: '94481237', graded: true, certNumber: '94481237', sport: 'Basketball', year: 1992, setName: 'Topps Gold',
     cardNumber: '141', player: 'Michael Jordan', variety: null, grade: 'EX-MT 6', ebayUrl: null,
+    condition: null, quantity: 1, value: null, notes: null,
   };
+  const updateOf = ({ id: _id, photoId: _photoId, graded: _graded, ...details }: Card): CardUpdate => ({ ...details, hasPhotos: true });
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -57,11 +59,11 @@ describe('CardService', () => {
   });
 
   it('saves an edit and shows it in place', async () => {
-    service.cards.set([card, { ...card, photoId: 'other' }]);
-    const { photoId, ...update } = { ...card, player: 'M. Jordan' };
-    const saving = service.save(photoId, update);
+    service.cards.set([card, { ...card, id: 4, photoId: 'other' }]);
+    const update = updateOf({ ...card, player: 'M. Jordan' });
+    const saving = service.save(3, update);
     expect(service.saving()).toBe(true);
-    const put = await vi.waitFor(() => http.expectOne('/api/cards/94481237'));
+    const put = await vi.waitFor(() => http.expectOne('/api/cards/3'));
     expect(put.request.method).toBe('PUT');
     expect(put.request.headers.get('Authorization')).toBe('Bearer id-token');
     expect(put.request.body).toEqual(update);
@@ -74,14 +76,14 @@ describe('CardService', () => {
   it('explains a rejected edit and keeps the card as it was', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     service.cards.set([card]);
-    const { photoId, ...update } = card;
+    const update = updateOf(card);
     for (const [status, message] of [
-      [403, 'Only admins can edit cards.'],
+      [403, 'Only admins can change cards.'],
       [409, 'Another card already has this cert number.'],
       [500, 'Could not save the card. Please try again.'],
     ] as const) {
-      const saving = service.save(photoId, update);
-      (await vi.waitFor(() => http.expectOne('/api/cards/94481237'))).flush(null, { status, statusText: 'Error' });
+      const saving = service.save(3, update);
+      (await vi.waitFor(() => http.expectOne('/api/cards/3'))).flush(null, { status, statusText: 'Error' });
       expect(await saving).toBe(false);
       expect(service.saveError()).toBe(message);
     }
@@ -89,10 +91,26 @@ describe('CardService', () => {
     expect(service.saving()).toBe(false);
   });
 
+  it('adds an ungraded card at the end of the list and deletes one', async () => {
+    const ungraded: Card = { ...card, id: 8, photoId: null, graded: false, certNumber: null, grade: null, condition: 'Excellent' };
+    service.cards.set([card]);
+    const adding = service.add(updateOf(ungraded));
+    const post = await vi.waitFor(() => http.expectOne({ method: 'POST', url: '/api/cards' }));
+    expect(post.request.body).toEqual(updateOf(ungraded));
+    post.flush(ungraded);
+    expect(await adding).toBe(true);
+    expect(service.cards()).toEqual([card, ungraded]);
+
+    const deleting = service.delete(8);
+    (await vi.waitFor(() => http.expectOne({ method: 'DELETE', url: '/api/cards/8' }))).flush(null, { status: 204, statusText: 'No Content' });
+    expect(await deleting).toBe(true);
+    expect(service.cards()).toEqual([card]);
+  });
+
   it('builds photo URLs on the photos host', () => {
-    expect(cardPhotoUrl(card, 'front')).toBe(`${PROJECT_SETTINGS.photosUrl}94481237/front.jpg`);
-    expect(cardPhotoUrl({ ...card, photoId: 'order-24358316-r01' }, 'back'))
+    expect(cardPhotoUrl({ photoId: '94481237' }, 'front')).toBe(`${PROJECT_SETTINGS.photosUrl}94481237/front.jpg`);
+    expect(cardPhotoUrl({ photoId: 'order-24358316-r01' }, 'back'))
       .toBe(`${PROJECT_SETTINGS.photosUrl}order-24358316-r01/back.jpg`);
-    expect(cardPhotoUrl(card, 'back', true)).toBe(`${PROJECT_SETTINGS.photosUrl}94481237/back-zoom.jpg`);
+    expect(cardPhotoUrl({ photoId: '94481237' }, 'back', true)).toBe(`${PROJECT_SETTINGS.photosUrl}94481237/back-zoom.jpg`);
   });
 });

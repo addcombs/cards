@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
@@ -31,15 +32,30 @@ class CardControllerTest {
              "player": "Nolan Ryan", "variety": " ", "grade": "EX 5",
              "ebayUrl": " https://www.ebay.com/itm/123 "}""";
 
+    private static final String UNGRADED = """
+            {"certNumber": "123", "sport": "Basketball", "year": 1986, "setName": " Fleer ", "cardNumber": "57",
+             "player": "Michael Jordan", "variety": " ", "grade": "MINT 9", "condition": "Near Mint", "quantity": 2,
+             "value": 1250.50, "notes": " Centered ", "ebayUrl": " https://www.ebay.com/itm/123 ", "hasPhotos": true}""";
+
     private void token(String value, List<String> groups) {
         var jwt = Jwt.withTokenValue(value).header("alg", "RS256").subject("subject").claim("email", "user@example.com");
         if (groups != null) jwt.claim("cognito:groups", groups);
         when(decoder.decode(value)).thenReturn(jwt.build());
     }
 
+    private static <T> T withId(T card, int id) {
+        ReflectionTestUtils.setField(card, "id", id);
+        return card;
+    }
+
     private static Card koosmanRyan() {
-        return new Card("order-1-r01", "97041266", "Baseball", 1968, "Topps", "177", "Jerry Koosman / Nolan Ryan",
-                "Mets Rookies", "VG-EX 4");
+        return withId(new Card("order-1-r01", "97041266", "Baseball", 1968, "Topps", "177", "Jerry Koosman / Nolan Ryan",
+                "Mets Rookies", "VG-EX 4"), 1);
+    }
+
+    private static Card mattingly() {
+        return withId(Card.ungraded(new CardRequest(null, "Baseball", 1984, "Topps", "8", "Don Mattingly", null, null,
+                null, "Excellent", null, null, null, true)), 7);
     }
 
     @Test
@@ -61,46 +77,52 @@ class CardControllerTest {
     }
 
     @Test
-    void listsTheCardsInRepositoryOrder() throws Exception {
+    void listsGradedAndUngradedCardsInRepositoryOrder() throws Exception {
         token("valid", null);
-        when(repository.findAllByOrderByYearAscSetNameAscCardNumberAscIdAsc()).thenReturn(List.of(
-                koosmanRyan(),
-                new Card("94481237", "94481237", "Basketball", 1992, "Topps Gold", "141", "Michael Jordan", null,
-                        "EX-MT 6")));
+        when(repository.findAllByOrderByYearAscSetNameAscCardNumberAscIdAsc()).thenReturn(List.of(koosmanRyan(), mattingly()));
         mvc.perform(get("/api/cards").header("Authorization", "Bearer valid"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[0].graded").value(true))
                 .andExpect(jsonPath("$[0].photoId").value("order-1-r01"))
-                .andExpect(jsonPath("$[0].sport").value("Baseball"))
                 .andExpect(jsonPath("$[0].variety").value("Mets Rookies"))
-                .andExpect(jsonPath("$[1].player").value("Michael Jordan"))
-                .andExpect(jsonPath("$[1].cardNumber").value("141"))
-                .andExpect(jsonPath("$[1].grade").value("EX-MT 6"));
+                .andExpect(jsonPath("$[0].grade").value("VG-EX 4"))
+                .andExpect(jsonPath("$[0].quantity").value(1))
+                .andExpect(jsonPath("$[1].id").value(7))
+                .andExpect(jsonPath("$[1].graded").value(false))
+                .andExpect(jsonPath("$[1].condition").value("Excellent"))
+                // Created without an ID, so its photos could not be named yet.
+                .andExpect(jsonPath("$[1].photoId").doesNotExist());
     }
 
     @Test
-    void letsOnlyAdminsEditCards() throws Exception {
+    void letsOnlyAdminsAddEditAndDeleteCards() throws Exception {
         token("member", List.of("collectors"));
         token("none", null);
         for (String token : List.of("member", "none")) {
-            mvc.perform(put("/api/cards/order-1-r01").header("Authorization", "Bearer " + token)
-                            .contentType(MediaType.APPLICATION_JSON).content(EDIT))
-                    .andExpect(status().isForbidden());
+            String bearer = "Bearer " + token;
+            mvc.perform(post("/api/cards").header("Authorization", bearer)
+                    .contentType(MediaType.APPLICATION_JSON).content(UNGRADED)).andExpect(status().isForbidden());
+            mvc.perform(put("/api/cards/1").header("Authorization", bearer)
+                    .contentType(MediaType.APPLICATION_JSON).content(EDIT)).andExpect(status().isForbidden());
+            mvc.perform(delete("/api/cards/7").header("Authorization", bearer)).andExpect(status().isForbidden());
         }
-        mvc.perform(put("/api/cards/order-1-r01").contentType(MediaType.APPLICATION_JSON).content(EDIT))
+        mvc.perform(put("/api/cards/1").contentType(MediaType.APPLICATION_JSON).content(EDIT))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(repository);
     }
 
     @Test
-    void savesAnAdminsEditTrimmingBlankValuesToNull() throws Exception {
+    void savesAnAdminsEditOfAGradedCardTrimmingBlankValuesToNull() throws Exception {
         token("admin", List.of("admins"));
-        when(repository.findByPhotoId("order-1-r01")).thenReturn(Optional.of(koosmanRyan()));
+        when(repository.findById(1)).thenReturn(Optional.of(koosmanRyan()));
         when(repository.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
-        mvc.perform(put("/api/cards/order-1-r01").header("Authorization", "Bearer admin")
+        mvc.perform(put("/api/cards/1").header("Authorization", "Bearer admin")
                         .contentType(MediaType.APPLICATION_JSON).content(EDIT))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.photoId").value("order-1-r01"))
+                .andExpect(jsonPath("$.graded").value(true))
                 .andExpect(jsonPath("$.certNumber").value("97041266"))
                 .andExpect(jsonPath("$.player").value("Nolan Ryan"))
                 .andExpect(jsonPath("$.variety").doesNotExist())
@@ -109,18 +131,73 @@ class CardControllerTest {
     }
 
     @Test
+    void addsAnUngradedCardWithoutAGradeOrPhotosUntilItHasAnId() throws Exception {
+        token("admin", List.of("admins"));
+        when(repository.saveAndFlush(any())).thenAnswer(call -> withId((Card) call.getArgument(0), 12));
+        mvc.perform(post("/api/cards").header("Authorization", "Bearer admin")
+                        .contentType(MediaType.APPLICATION_JSON).content(UNGRADED))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(12))
+                .andExpect(jsonPath("$.graded").value(false))
+                .andExpect(jsonPath("$.certNumber").doesNotExist())
+                .andExpect(jsonPath("$.grade").doesNotExist())
+                .andExpect(jsonPath("$.setName").value("Fleer"))
+                .andExpect(jsonPath("$.condition").value("Near Mint"))
+                .andExpect(jsonPath("$.quantity").value(2))
+                .andExpect(jsonPath("$.value").value(1250.50))
+                .andExpect(jsonPath("$.notes").value("Centered"))
+                .andExpect(jsonPath("$.photoId").doesNotExist());
+    }
+
+    @Test
+    void namesAnUngradedCardsPhotosAfterItsIdAndDeletesIt() throws Exception {
+        token("admin", List.of("admins"));
+        Card card = mattingly();
+        when(repository.findById(7)).thenReturn(Optional.of(card));
+        when(repository.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        mvc.perform(put("/api/cards/7").header("Authorization", "Bearer admin")
+                        .contentType(MediaType.APPLICATION_JSON).content(UNGRADED.replace("\"quantity\": 2,", "")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.photoId").value("ungraded-7"))
+                .andExpect(jsonPath("$.quantity").value(1));
+        mvc.perform(put("/api/cards/7").header("Authorization", "Bearer admin")
+                        .contentType(MediaType.APPLICATION_JSON).content(UNGRADED.replace("true}", "false}")))
+                .andExpect(jsonPath("$.photoId").doesNotExist());
+        mvc.perform(delete("/api/cards/7").header("Authorization", "Bearer admin"))
+                .andExpect(status().isNoContent());
+        verify(repository).delete(card);
+    }
+
+    @Test
+    void keepsGradedCardsFromBeingDeleted() throws Exception {
+        token("admin", List.of("admins"));
+        when(repository.findById(1)).thenReturn(Optional.of(koosmanRyan()));
+        mvc.perform(delete("/api/cards/1").header("Authorization", "Bearer admin"))
+                .andExpect(status().isConflict());
+        verify(repository, never()).delete(any());
+    }
+
+    @Test
     void rejectsUnknownCardsAndInvalidDetails() throws Exception {
         token("admin", List.of("admins"));
-        when(repository.findByPhotoId("missing")).thenReturn(Optional.empty());
-        mvc.perform(put("/api/cards/missing").header("Authorization", "Bearer admin")
+        when(repository.findById(99)).thenReturn(Optional.empty());
+        mvc.perform(put("/api/cards/99").header("Authorization", "Bearer admin")
                         .contentType(MediaType.APPLICATION_JSON).content(EDIT))
                 .andExpect(status().isNotFound());
-        mvc.perform(put("/api/cards/order-1-r01").header("Authorization", "Bearer admin")
-                        .contentType(MediaType.APPLICATION_JSON).content(EDIT.replace("Baseball", "Golf")))
-                .andExpect(status().isBadRequest());
-        mvc.perform(put("/api/cards/order-1-r01").header("Authorization", "Bearer admin")
-                        .contentType(MediaType.APPLICATION_JSON).content(EDIT.replace("https://", "javascript:")))
-                .andExpect(status().isBadRequest());
+        mvc.perform(delete("/api/cards/99").header("Authorization", "Bearer admin"))
+                .andExpect(status().isNotFound());
+        for (String invalid : List.of(
+                EDIT.replace("Baseball", "Golf"),
+                EDIT.replace("https://", "javascript:"),
+                UNGRADED.replace("Near Mint", "Pristine"),
+                UNGRADED.replace("\"quantity\": 2", "\"quantity\": 0"),
+                UNGRADED.replace("1250.50", "-1"),
+                UNGRADED.replace("1250.50", "1.234"),
+                UNGRADED.replace("\"Michael Jordan\"", "\" \""))) {
+            mvc.perform(post("/api/cards").header("Authorization", "Bearer admin")
+                    .contentType(MediaType.APPLICATION_JSON).content(invalid)).andExpect(status().isBadRequest());
+        }
         verify(repository, never()).saveAndFlush(any());
+        verify(repository, never()).delete(any());
     }
 }

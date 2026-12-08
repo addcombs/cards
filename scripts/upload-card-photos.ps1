@@ -5,8 +5,11 @@
 #   images/photos/<photo id>/front-zoom.jpg, ...  up to 2400 px tall, for the UI's zoom dialog
 #   originals/<photo id>/front.jpg, back.jpg      as downloaded, not served
 # The photo ID is the PSA cert number, or order-<order>-r<row> when the name has none; the cards
-# table (<app>-api\db\migrations) refers to the photos by it. Other files are skipped. Safe to re-run:
-# changed photos are replaced. Log: logs\card-photos.log
+# table (<app>-api\db\migrations) refers to the photos by it. Ungraded cards' photos, named
+# ungraded-<id>-front.jpg and ungraded-<id>-back.jpg after the card's ID in the app, get the photo ID
+# ungraded-<id>; tick "Photos uploaded" on the card in the app to show them. Other files are skipped.
+# Every card's photos must stay in ..\photos: the upload removes photos from the bucket that are not
+# there. Safe to re-run: changed photos are replaced. Log: logs\card-photos.log
 . "$PSScriptRoot\common.ps1" -LogName 'card-photos.log' -Title 'card photos'
 Add-Type -AssemblyName System.Drawing
 $source = Join-Path $root 'photos'
@@ -23,8 +26,13 @@ if ($null -eq (Invoke-AwsCli @('s3api','head-bucket','--bucket',$bucket) -AllowF
 $cards = @{}
 foreach ($file in Get-ChildItem $source -Filter '*.jpg') {
   $m = [regex]::Match($file.Name, '^psa-order-(?<order>\d+)[^-]*-r(?<row>\d+)-i\d+-(?:(?<cert>\d{6,})-)?.*-(?<side>Front|Back)-\S+\.jpg$')
-  if (-not $m.Success) { Step "skipped (not a PSA card photo): $($file.Name)"; continue }
-  $id = if ($m.Groups['cert'].Success) { $m.Groups['cert'].Value } else { "order-$($m.Groups['order'].Value)-r$($m.Groups['row'].Value)" }
+  $ungraded = [regex]::Match($file.Name, '^ungraded-(?<id>\d+)-(?<side>front|back)\.jpg$', 'IgnoreCase')
+  if ($ungraded.Success) {
+    $m = $ungraded
+    $id = "ungraded-$([int]$ungraded.Groups['id'].Value)"
+  } elseif ($m.Success) {
+    $id = if ($m.Groups['cert'].Success) { $m.Groups['cert'].Value } else { "order-$($m.Groups['order'].Value)-r$($m.Groups['row'].Value)" }
+  } else { Step "skipped (not a PSA or ungraded card photo): $($file.Name)"; continue }
   if (-not $cards[$id]) { $cards[$id] = @{} }
   $cards[$id][$m.Groups['side'].Value.ToLowerInvariant()] = $file
 }

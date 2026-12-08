@@ -24,3 +24,18 @@ mat-dialog-content.card-edit-fields {
     grid-template-columns: 1fr;
   }
 }
+
+// The ungraded card dialog's photo hint and Delete button, apart from Cancel and Save.
+.card-edit-hint {
+  margin: 0 0 16px;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.card-edit-delete {
+  --mat-button-text-label-text-color: var(--mat-sys-error);
+}
+
+.card-edit-spacer {
+  flex: 1;
+}

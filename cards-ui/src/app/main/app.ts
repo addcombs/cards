@@ -20,11 +20,12 @@ import { AccountService } from './account/account.service';
 import { AccountDetailsComponent } from './account/account-details';
 import { AccessDialogComponent } from './access/access-dialog';
 import { ApiStatusService } from './api-status/api-status.service';
-import { Card, CardService, cardPhotoUrl, psaCertUrl } from './cards/card.service';
+import { Card, CardService, PhotographedCard, cardPhotoUrl, hasPhotos, psaCertUrl } from './cards/card.service';
 import { CardEditComponent } from './cards/card-edit';
 import { CardZoomComponent, CardZoomData } from './cards/card-zoom';
 import { FullTextTooltipDirective } from './cards/full-text-tooltip';
 import { PanelStateService } from './cards/panel-state.service';
+import { UngradedCardsComponent } from './ungraded/ungraded-cards';
 import { APP_DISPLAY_NAME, DEVELOPER_NAME } from './app-name';
 import { AboutDialogComponent } from './about/about-dialog';
 import { ToolbarBackgroundComponent } from '../theme/toolbar-background';
@@ -49,12 +50,12 @@ interface CardGroup {
 /** A group's cards of one PSA grade, in a panel of their own within it. */
 interface GradeGroup {
   title: string;
-  cards: Card[];
+  cards: PhotographedCard[];
 }
 
 /** Splits cards by grade, highest PSA number first; cards without a grade come last. */
-function byGrade(cards: Card[]): GradeGroup[] {
-  const grades = new Map<string, Card[]>();
+function byGrade(cards: PhotographedCard[]): GradeGroup[] {
+  const grades = new Map<string, PhotographedCard[]>();
   for (const card of cards) {
     const title = card.grade ? `PSA ${card.grade}` : 'Ungraded';
     grades.set(title, [...(grades.get(title) ?? []), card]);
@@ -65,7 +66,7 @@ function byGrade(cards: Card[]): GradeGroup[] {
 
 @Component({
   selector: 'app-root',
-  imports: [NgOptimizedImage, MatButtonModule, MatExpansionModule, MatIconModule, MatListModule, MatMenuModule, MatSidenavModule, MatTabsModule, MatToolbarModule, MatTooltipModule, FullTextTooltipDirective, RegistrationComponent, ToolbarBackgroundComponent],
+  imports: [NgOptimizedImage, MatButtonModule, MatExpansionModule, MatIconModule, MatListModule, MatMenuModule, MatSidenavModule, MatTabsModule, MatToolbarModule, MatTooltipModule, FullTextTooltipDirective, RegistrationComponent, ToolbarBackgroundComponent, UngradedCardsComponent],
   templateUrl: './app.html',
   styleUrls: ['./app.scss', './brightness-control.scss', './toolbar.scss', './sport-cards.scss', './panels.scss'],
 })
@@ -101,19 +102,25 @@ export class App {
     { label: 'Football', icon: 'sports_football', logo: 'images/logos/logo-football.svg' },
     { label: 'Hockey', icon: 'sports_hockey', logo: 'images/logos/logo-hockey.svg' },
   ];
+  /** The selected tab: a sport's index in `sports`, or `ungradedTab` for the ungraded cards after them. */
   protected readonly selectedSport = signal(0);
+  protected readonly ungradedTab = this.sports.length;
+  /** The selected sport's logo; the Ungraded tab, covering every sport, shows the first. */
+  protected readonly toolbarLogo = computed(() => (this.sports[this.selectedSport()] ?? this.sports[0]).logo);
   /** The sport whose logo the sign-in screen shows, moving to the next every 5 seconds. */
   protected readonly signInSport = toSignal(timer(5000, 5000).pipe(map((tick) => (tick + 1) % this.sports.length)), { initialValue: 0 });
   protected readonly cards = inject(CardService);
   /**
-   * Each sport's cards in groups, both shown open: those listed on eBay, then the rest, which have
+   * Each sport's graded cards in groups, both shown open: those listed on eBay, then the rest, which have
    * sold; within each, by grade, and in the API's order within a grade. The listed cards' grades start
    * open and the sold cards' closed. Empty groups are left out.
    */
   protected readonly cardsBySport = computed(() => {
-    const bySport = new Map<string, Card[]>(this.sports.map((sport) => [sport.label, []]));
-    for (const card of this.cards.cards()) bySport.get(card.sport)?.push(card);
-    const group = (title: string, cards: Card[], gradesOpen: boolean): CardGroup =>
+    const bySport = new Map<string, PhotographedCard[]>(this.sports.map((sport) => [sport.label, []]));
+    for (const card of this.cards.cards()) {
+      if (card.graded && hasPhotos(card)) bySport.get(card.sport)?.push(card);
+    }
+    const group = (title: string, cards: PhotographedCard[], gradesOpen: boolean): CardGroup =>
       ({ title, count: cards.length, grades: byGrade(cards), gradesOpen });
     return new Map(Array.from(bySport, ([sport, cards]): [string, CardGroup[]] => [sport, [
       group('Current eBay Listings', cards.filter((card) => card.ebayUrl), true),
@@ -212,7 +219,7 @@ export class App {
     if (!this.isWide()) this.sidenavOpened.set(false);
   }
 
-  protected toggleFlip(card: Card): void {
+  protected toggleFlip(card: PhotographedCard): void {
     this.flipped.update((flipped) => {
       const next = new Set(flipped);
       if (!next.delete(card.photoId)) next.add(card.photoId);
@@ -232,7 +239,7 @@ export class App {
     return `${card.year} ${card.setName} #${card.cardNumber}`;
   }
 
-  protected zoomCard(card: Card): void {
+  protected zoomCard(card: PhotographedCard): void {
     const data: CardZoomData = { card, side: this.flipped().has(card.photoId) ? 'back' : 'front' };
     this.dialog.open(CardZoomComponent, { data, width: '720px', maxWidth: 'calc(100vw - 32px)', autoFocus: 'dialog' });
   }

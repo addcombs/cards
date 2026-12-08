@@ -38,7 +38,7 @@ public class AccountSecurityConfig {
 
     /**
      * Every listed path needs a signed-in user; on a restricted site (app.access.restricted), one in the
-     * members or admins group. Editing cards and managing access are for admins only.
+     * members or admins group. Adding, editing and deleting cards and managing access are for admins only.
      */
     @Bean
     @Order(1)
@@ -52,6 +52,8 @@ public class AccountSecurityConfig {
                 .authorizeHttpRequests(authorize -> {
                     authorize
                             .requestMatchers(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/api/cards/**")).hasAuthority(admin)
+                            .requestMatchers(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/cards")).hasAuthority(admin)
+                            .requestMatchers(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/cards/**")).hasAuthority(admin)
                             .requestMatchers(PathPatternRequestMatcher.withDefaults().matcher("/api/access/**")).hasAuthority(admin)
                             .requestMatchers(PathPatternRequestMatcher.withDefaults().matcher("/api/access")).hasAuthority(admin);
                     if (restricted) authorize.anyRequest().hasAnyAuthority(admin, "GROUP_" + MEMBERS_GROUP);

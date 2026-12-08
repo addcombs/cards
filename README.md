@@ -56,5 +56,10 @@ To add cards, put PSA's photo downloads in `photos\` (git-ignored), run
 run `scripts\apply-migrations.ps1`. The migration only adds cards that are missing; correct an existing
 card's details in the app, with the pencil button an admin sees under each card.
 
+Ungraded cards are added, edited and deleted in the app instead, on the Ungraded tab (admins only). To give one
+photos, name them `ungraded-<id>-front.jpg` and `ungraded-<id>-back.jpg` with the card's ID (the edit
+dialog shows the names), put them in `photos\`, run `scripts\upload-card-photos.ps1`, and tick "Photos
+uploaded" on the card.
+
 After that, each push to `main` deploys. `scripts\start-all.ps1` builds and tests both apps locally
 before starting them.

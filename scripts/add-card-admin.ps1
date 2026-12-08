@@ -1,5 +1,5 @@
 # Lets a user edit the cards in the app: creates the Cognito group `admins` in the app's user pool if
-# it is missing and adds the user with the given email to it. The API allows PUT /api/cards/... only
+# it is missing and adds the user with the given email to it. The API allows changes to /api/cards only
 # to members, and the UI shows the cards' edit buttons only to them. The group reaches the user's ID
 # token at their next sign-in, so they must sign out and in again. Safe to re-run.
 # Log: logs\card-admin.log

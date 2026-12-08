@@ -56,7 +56,7 @@ html {
       tertiary: generated.$tertiary-palette,
       theme-type: light,
     ),
-    typography: (plain-family: (Lato, sans-serif)),
+    typography: (plain-family: (Inter, sans-serif)),
     density: 0,
   ));
 }
@@ -69,7 +69,7 @@ html.dark-theme {
       tertiary: generated.$tertiary-palette,
       theme-type: dark,
     ),
-    typography: (plain-family: (Lato, sans-serif)),
+    typography: (plain-family: (Inter, sans-serif)),
     density: 0,
   ));
 }

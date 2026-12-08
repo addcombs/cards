@@ -53,8 +53,8 @@ describe('App', () => {
   };
   const apiStatus = { status: signal<'checking' | 'up' | 'down'>('checking') };
   const card = (photoId: string, sport: string, player: string, variety: string | null = null): Card => ({
-    photoId, certNumber: photoId, sport, year: 1992, setName: 'Topps Gold', cardNumber: '141', player, variety,
-    grade: 'EX-MT 6', ebayUrl: null,
+    id: Number(photoId.replace(/\D/g, '')), photoId, graded: true, certNumber: photoId, sport, year: 1992, setName: 'Topps Gold',
+    cardNumber: '141', player, variety, grade: 'EX-MT 6', ebayUrl: null, condition: null, quantity: 1, value: null, notes: null,
   });
   /** Opens every card panel in the selected sport's tab by its header, groups first and then the grades they reveal. */
   const expandAll = async (fixture: ComponentFixture<App>) => {
@@ -76,7 +76,6 @@ describe('App', () => {
     save: vi.fn(async () => true),
     clearSaveError: vi.fn(),
   };
-
   beforeEach(async () => {
     localStorage.clear();
     document.documentElement.classList.remove('dark-theme');
@@ -166,13 +165,13 @@ describe('App', () => {
     expect(icon.textContent?.trim()).toBe('cloud_off');
   });
 
-  it('shows baseball, basketball, football, and hockey tabs, each with no cards yet', async () => {
+  it('shows baseball, basketball, football, and hockey tabs, each with no cards yet, then the ungraded cards', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
     const tabs: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('[role="tab"]'));
-    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Baseball', 'Basketball', 'Football', 'Hockey']);
-    for (const tab of tabs) {
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Baseball', 'Basketball', 'Football', 'Hockey', 'Ungraded']);
+    for (const tab of tabs.slice(0, 4)) {
       tab.click();
       fixture.detectChanges();
       await fixture.whenStable();
@@ -411,9 +410,10 @@ describe('App', () => {
     fixture.detectChanges();
     expect(save.disabled).toBe(false);
     dialog.querySelector('form')?.dispatchEvent(new Event('submit'));
-    expect(cards.save).toHaveBeenCalledWith('97041266', {
+    expect(cards.save).toHaveBeenCalledWith(97041266, {
       player: 'Derek Sanderson Jeter', sport: 'Baseball', year: 1992, setName: 'Topps Gold', cardNumber: '141',
       variety: null, grade: 'EX-MT 6', certNumber: '97041266', ebayUrl: null,
+      condition: null, quantity: 1, value: null, notes: null, hasPhotos: true,
     });
     await fixture.whenStable();
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
@@ -462,9 +462,9 @@ describe('App', () => {
     await fixture.whenStable();
     const navItems: HTMLElement[] = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('mat-nav-list:not(.site-links) a[mat-list-item]'));
     expect(navItems.map((item) => item.querySelector('[matListItemTitle]')?.textContent?.trim()))
-      .toEqual(['Baseball', 'Basketball', 'Football', 'Hockey']);
+      .toEqual(['Baseball', 'Basketball', 'Football', 'Hockey', 'Ungraded']);
     expect(navItems.map((item) => item.querySelector('[matListItemIcon]')?.textContent?.trim()))
-      .toEqual(['sports_baseball', 'sports_basketball', 'sports_football', 'sports_hockey']);
+      .toEqual(['sports_baseball', 'sports_basketball', 'sports_football', 'sports_hockey', 'style']);
     navItems[2].click();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -475,6 +475,27 @@ describe('App', () => {
     expect(navItems[2].getAttribute('aria-current')).toBe('page');
     expect(navItems[0].hasAttribute('aria-current')).toBe(false);
     expect(fixture.nativeElement.querySelector('section.sport-panel[aria-label="Football cards"]')).not.toBeNull();
+  });
+
+  it("shows ungraded cards only in the Ungraded table, opened from the side menu, keeping the first sport's logo", async () => {
+    cards.cards.set([
+      card('94481237', 'Hockey', 'Mario Lemieux'),
+      { ...card('1', 'Hockey', 'Wayne Gretzky'), photoId: null, graded: false, certNumber: null, grade: null, condition: 'Excellent' },
+    ]);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const navItems: HTMLElement[] = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('mat-nav-list:not(.site-links) a[mat-list-item]'));
+    navItems[4].click();
+    fixture.detectChanges();
+    await vi.waitFor(async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(fixture.nativeElement.querySelector('app-ungraded-cards td.ungraded-player')?.textContent?.trim()).toBe('Wayne Gretzky');
+    });
+    expect(fixture.nativeElement.querySelectorAll('app-ungraded-cards td.ungraded-player').length).toBe(1);
+    expect(fixture.nativeElement.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim()).toBe('Ungraded');
+    expect(fixture.nativeElement.querySelector('mat-toolbar img.app-logo').getAttribute('src')).toBe('images/logos/logo.svg');
   });
 
   it('toggles the sidenav from the hamburger button', () => {

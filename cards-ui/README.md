@@ -7,7 +7,7 @@ over a decorative inline SVG pixel mosaic (`src/app/theme/toolbar-background.ts`
 filled with the theme's primary and secondary colors, so it follows light/dark mode and brightness. The footer
 displays the account API's health, polling `/actuator/health` every 5 minutes.
 The dashboard has Baseball, Basketball, Football, and Hockey tabs, also reachable from the side
-menu, each showing that sport's cards from `/api/cards` in two expandable panels: those with an eBay
+menu, each showing that sport's graded cards from `/api/cards` in two expandable panels: those with an eBay
 listing URL under Current eBay Listings, then the rest under Sold, both open at first,
 each split into a panel per PSA grade, highest first. The cards fly in one after another as a panel
 opens, and sold cards are stamped SOLD.
@@ -19,6 +19,12 @@ an eBay listing URL links to it. Members of the Cognito group `admins` also see 
 each card's details, which opens a dialog to edit them (`src/app/main/cards/card-edit.ts`); the API
 checks the group too. The photos load from `photosUrl` in `src/app/project.settings.ts`:
 the UI's own host at `/images/photos/`, which CloudFront serves from the photo bucket.
+After the sports comes an Ungraded tab (also in the side menu; `src/app/main/ungraded/`, loaded only when opened)
+with the ungraded cards from `/api/cards` in a table: filter by a search of player, set, number, variety and
+notes, by sport, condition, eBay listing and year range, and sort by any column. A summary above it counts the
+cards and copies shown and their estimated value. A card with photos has a thumbnail that opens the zoom dialog.
+Admins get an Add card button and an edit button per row, which open a dialog to add, edit or delete a card
+(`ungraded-card-edit.ts`); deleting asks to be confirmed.
 The Material 3 palettes are generated from primary crimson `#DC143C`, with Angular Material deriving the others
 (`src/app/theme/generated_theme-colors.scss`, via `ng generate @angular/material:theme-color`).
 

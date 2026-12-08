@@ -1,0 +1,116 @@
+// The Ungraded tab: a row of filters, a summary line and a table that scrolls sideways on narrow screens.
+
+:host {
+  display: block;
+  padding: 24px 0;
+}
+
+.ungraded-message {
+  margin: 0 8px;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.ungraded-error {
+  margin: 0 8px;
+  color: var(--mat-sys-error);
+}
+
+.ungraded-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+
+  mat-form-field {
+    width: 170px;
+  }
+
+  .ungraded-search {
+    flex: 1 1 260px;
+    width: auto;
+  }
+
+  .ungraded-year {
+    width: 110px;
+  }
+}
+
+.ungraded-spacer {
+  flex: 1;
+}
+
+.ungraded-summary {
+  margin: 8px 8px 12px;
+  font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.ungraded-table-scroll {
+  overflow: auto;
+  max-height: 70vh;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: var(--mat-sys-corner-medium);
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 2px;
+  }
+}
+
+.ungraded-table {
+  --mat-table-background-color: var(--mat-sys-surface);
+
+  th,
+  td {
+    white-space: nowrap;
+    padding: 4px 12px;
+  }
+
+  tr.mat-mdc-row:hover {
+    background: var(--mat-sys-surface-container-high);
+  }
+}
+
+.ungraded-player {
+  font-weight: 500;
+}
+
+.ungraded-number {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.ungraded-notes {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ungraded-thumb {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  border-radius: 4px;
+
+  img {
+    display: block;
+    height: 56px;
+    width: auto;
+    border-radius: 4px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 2px;
+  }
+}
+
+.ungraded-ebay {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--mat-sys-primary);
+}

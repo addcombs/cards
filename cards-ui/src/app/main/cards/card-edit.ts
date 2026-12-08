@@ -9,7 +9,7 @@ import { Card, CardService, CardUpdate } from './card.service';
 
 const required = [Validators.required, Validators.pattern(/\S/)];
 
-/** An admin's dialog for editing a card's details; it closes once the API has saved them. */
+/** An admin's dialog for editing a graded card's details; it closes once the API has saved them. */
 @Component({
   selector: 'app-card-edit',
   imports: [ReactiveFormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatSelectModule],
@@ -58,14 +58,17 @@ export class CardEditComponent implements OnInit {
     }
     if (!this.hasChanges()) return;
     this.dialogRef.disableClose = true;
-    const saved = await this.cards.save(this.card.photoId, this.normalizedValues());
+    const saved = await this.cards.save(this.card.id, this.normalizedValues());
     this.dialogRef.disableClose = false;
     if (saved) this.dialogRef.close();
   }
 
+  /** The form's values, with the fields it does not show (those of ungraded cards) kept as they are. */
   private normalizedValues(): CardUpdate {
     const values = this.form.getRawValue();
+    const { condition, quantity, value, notes } = this.card;
     return {
+      condition, quantity, value, notes, hasPhotos: true,
       player: values.player.trim(),
       sport: values.sport,
       year: values.year ?? 0,
