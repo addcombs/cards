@@ -25,7 +25,7 @@ import { CardEditComponent } from './cards/card-edit';
 import { CardZoomComponent, CardZoomData } from './cards/card-zoom';
 import { FullTextTooltipDirective } from './cards/full-text-tooltip';
 import { PanelStateService } from './cards/panel-state.service';
-import { UngradedCardsComponent } from './ungraded/ungraded-cards';
+import { CardTableComponent } from './cards/card-table';
 import { APP_DISPLAY_NAME, DEVELOPER_NAME } from './app-name';
 import { AboutDialogComponent } from './about/about-dialog';
 import { ToolbarBackgroundComponent } from '../theme/toolbar-background';
@@ -37,6 +37,9 @@ interface Sport {
   /** The toolbar logo while the sport's tab is selected, in public/images/logos/. */
   logo: string;
 }
+
+/** What a sport's tab shows: its graded cards in panels by grade, or every card in a table to filter. */
+export type SportView = 'graded' | 'all';
 
 /** Cards shown together in a sport's tab, in a panel that starts open, by grade. */
 interface CardGroup {
@@ -66,7 +69,7 @@ function byGrade(cards: PhotographedCard[]): GradeGroup[] {
 
 @Component({
   selector: 'app-root',
-  imports: [NgOptimizedImage, MatButtonModule, MatExpansionModule, MatIconModule, MatListModule, MatMenuModule, MatSidenavModule, MatTabsModule, MatToolbarModule, MatTooltipModule, FullTextTooltipDirective, RegistrationComponent, ToolbarBackgroundComponent, UngradedCardsComponent],
+  imports: [NgOptimizedImage, MatButtonModule, MatExpansionModule, MatIconModule, MatListModule, MatMenuModule, MatSidenavModule, MatTabsModule, MatToolbarModule, MatTooltipModule, FullTextTooltipDirective, RegistrationComponent, ToolbarBackgroundComponent, CardTableComponent],
   templateUrl: './app.html',
   styleUrls: ['./app.scss', './brightness-control.scss', './toolbar.scss', './sport-cards.scss', './panels.scss'],
 })
@@ -102,11 +105,9 @@ export class App {
     { label: 'Football', icon: 'sports_football', logo: 'images/logos/logo-football.svg' },
     { label: 'Hockey', icon: 'sports_hockey', logo: 'images/logos/logo-hockey.svg' },
   ];
-  /** The selected tab: a sport's index in `sports`, or `ungradedTab` for the ungraded cards after them. */
   protected readonly selectedSport = signal(0);
-  protected readonly ungradedTab = this.sports.length;
-  /** The selected sport's logo; the Ungraded tab, covering every sport, shows the first. */
-  protected readonly toolbarLogo = computed(() => (this.sports[this.selectedSport()] ?? this.sports[0]).logo);
+  /** What every sport's tab shows, chosen in the side menu under each sport; it stays as the tabs change. */
+  protected readonly view = signal<SportView>('graded');
   /** The sport whose logo the sign-in screen shows, moving to the next every 5 seconds. */
   protected readonly signInSport = toSignal(timer(5000, 5000).pipe(map((tick) => (tick + 1) % this.sports.length)), { initialValue: 0 });
   protected readonly cards = inject(CardService);
@@ -214,8 +215,9 @@ export class App {
     this.sidenavOpened.update((opened) => !opened);
   }
 
-  protected showSport(index: number): void {
+  protected showSport(index: number, view: SportView): void {
     this.selectedSport.set(index);
+    this.view.set(view);
     if (!this.isWide()) this.sidenavOpened.set(false);
   }
 

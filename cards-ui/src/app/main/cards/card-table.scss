@@ -1,21 +1,20 @@
-// The Ungraded tab: a row of filters, a summary line and a table that scrolls sideways on narrow screens.
+// A sport's All cards view: a row of filters, a summary line and a table that scrolls sideways on narrow screens.
 
 :host {
   display: block;
-  padding: 24px 0;
 }
 
-.ungraded-message {
+.table-message {
   margin: 0 8px;
   color: var(--mat-sys-on-surface-variant);
 }
 
-.ungraded-error {
+.table-error {
   margin: 0 8px;
   color: var(--mat-sys-error);
 }
 
-.ungraded-filters {
+.table-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -26,27 +25,27 @@
     width: 170px;
   }
 
-  .ungraded-search {
+  .table-search {
     flex: 1 1 260px;
     width: auto;
   }
 
-  .ungraded-year {
+  .table-year {
     width: 110px;
   }
 }
 
-.ungraded-spacer {
+.table-spacer {
   flex: 1;
 }
 
-.ungraded-summary {
+.table-summary {
   margin: 8px 8px 12px;
   font: var(--mat-sys-body-medium);
   color: var(--mat-sys-on-surface-variant);
 }
 
-.ungraded-table-scroll {
+.table-scroll {
   overflow: auto;
   max-height: 70vh;
   border: 1px solid var(--mat-sys-outline-variant);
@@ -58,7 +57,7 @@
   }
 }
 
-.ungraded-table {
+.card-table {
   --mat-table-background-color: var(--mat-sys-surface);
 
   th,
@@ -72,22 +71,22 @@
   }
 }
 
-.ungraded-player {
+.table-player {
   font-weight: 500;
 }
 
-.ungraded-number {
+.table-number {
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
 
-.ungraded-notes {
+.table-notes {
   max-width: 280px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.ungraded-thumb {
+.table-thumb {
   display: block;
   padding: 0;
   border: 0;
@@ -108,9 +107,13 @@
   }
 }
 
-.ungraded-ebay {
+.table-link {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   color: var(--mat-sys-primary);
+}
+
+.table-muted {
+  color: var(--mat-sys-on-surface-variant);
 }

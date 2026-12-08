@@ -165,13 +165,13 @@ describe('App', () => {
     expect(icon.textContent?.trim()).toBe('cloud_off');
   });
 
-  it('shows baseball, basketball, football, and hockey tabs, each with no cards yet, then the ungraded cards', async () => {
+  it('shows baseball, basketball, football, and hockey tabs, each with no cards yet', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
     const tabs: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('[role="tab"]'));
-    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Baseball', 'Basketball', 'Football', 'Hockey', 'Ungraded']);
-    for (const tab of tabs.slice(0, 4)) {
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Baseball', 'Basketball', 'Football', 'Hockey']);
+    for (const tab of tabs) {
       tab.click();
       fixture.detectChanges();
       await fixture.whenStable();
@@ -456,46 +456,65 @@ describe('App', () => {
     expect(cards.load).toHaveBeenCalledTimes(2);
   });
 
-  it('selects sport tabs from the side menu', async () => {
+  it('lists graded cards and all cards under each sport in the side menu, selecting the sport tab', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
-    const navItems: HTMLElement[] = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('mat-nav-list:not(.site-links) a[mat-list-item]'));
-    expect(navItems.map((item) => item.querySelector('[matListItemTitle]')?.textContent?.trim()))
-      .toEqual(['Baseball', 'Basketball', 'Football', 'Hockey', 'Ungraded']);
-    expect(navItems.map((item) => item.querySelector('[matListItemIcon]')?.textContent?.trim()))
-      .toEqual(['sports_baseball', 'sports_basketball', 'sports_football', 'sports_hockey', 'style']);
-    navItems[2].click();
+    const groups = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('mat-sidenav .sport-nav-group'));
+    const heading = (group: HTMLElement) => group.querySelector('.sport-nav-heading')!;
+    expect(groups.map((group) => heading(group).textContent!.replace(heading(group).querySelector('mat-icon')!.textContent!, '').trim()))
+      .toEqual(['Baseball', 'Basketball', 'Football', 'Hockey']);
+    expect(groups.map((group) => group.querySelector('.sport-nav-heading mat-icon')!.textContent!.trim()))
+      .toEqual(['sports_baseball', 'sports_basketball', 'sports_football', 'sports_hockey']);
+    for (const group of groups) {
+      expect(group.getAttribute('role')).toBe('group');
+      expect(document.getElementById(group.getAttribute('aria-labelledby')!)).toBe(group.querySelector('.sport-nav-heading'));
+      expect(Array.from(group.querySelectorAll('a[mat-list-item] [matListItemTitle]')).map((title) => title.textContent!.trim()))
+        .toEqual(['Graded cards', 'All cards']);
+    }
+    const navItems: HTMLElement[] = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('mat-sidenav .sport-nav-group a[mat-list-item]'));
+    expect(navItems[0].getAttribute('aria-current')).toBe('page');
+    navItems[4].click();
     fixture.detectChanges();
     await fixture.whenStable();
     // The toolbar logo shows the selected sport's ball.
     expect(fixture.nativeElement.querySelector('mat-toolbar img.app-logo').getAttribute('src')).toBe('images/logos/logo-football.svg');
     const selected = fixture.nativeElement.querySelector('[role="tab"][aria-selected="true"]');
     expect(selected?.textContent?.trim()).toBe('Football');
-    expect(navItems[2].getAttribute('aria-current')).toBe('page');
+    expect(navItems[4].getAttribute('aria-current')).toBe('page');
     expect(navItems[0].hasAttribute('aria-current')).toBe(false);
     expect(fixture.nativeElement.querySelector('section.sport-panel[aria-label="Football cards"]')).not.toBeNull();
   });
 
-  it("shows ungraded cards only in the Ungraded table, opened from the side menu, keeping the first sport's logo", async () => {
+  it("shows a sport's graded and ungraded cards in the table from its All cards item, and its graded panels from Graded cards", async () => {
     cards.cards.set([
       card('94481237', 'Hockey', 'Mario Lemieux'),
       { ...card('1', 'Hockey', 'Wayne Gretzky'), photoId: null, graded: false, certNumber: null, grade: null, condition: 'Excellent' },
+      card('94481238', 'Baseball', 'Derek Jeter'),
     ]);
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
-    const navItems: HTMLElement[] = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('mat-nav-list:not(.site-links) a[mat-list-item]'));
-    navItems[4].click();
-    fixture.detectChanges();
+    const hockey = () => fixture.nativeElement.querySelector('section.sport-panel[aria-label="Hockey cards"]') as HTMLElement;
+    const navItems: HTMLElement[] = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('mat-sidenav .sport-nav-group a[mat-list-item]'));
+    navItems[7].click();
+    const players = () => Array.from<HTMLElement>(hockey().querySelectorAll('app-card-table td.table-player')).map((td) => td.textContent!.trim());
     await vi.waitFor(async () => {
       fixture.detectChanges();
       await fixture.whenStable();
-      expect(fixture.nativeElement.querySelector('app-ungraded-cards td.ungraded-player')?.textContent?.trim()).toBe('Wayne Gretzky');
+      expect(players()).toEqual(['Mario Lemieux', 'Wayne Gretzky']);
     });
-    expect(fixture.nativeElement.querySelectorAll('app-ungraded-cards td.ungraded-player').length).toBe(1);
-    expect(fixture.nativeElement.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim()).toBe('Ungraded');
-    expect(fixture.nativeElement.querySelector('mat-toolbar img.app-logo').getAttribute('src')).toBe('images/logos/logo.svg');
+    expect(fixture.nativeElement.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim()).toBe('Hockey');
+    expect(hockey().querySelector('app-card-table mat-select')!.textContent).toContain('Hockey');
+    expect(navItems[7].getAttribute('aria-current')).toBe('page');
+
+    navItems[6].click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(hockey().querySelector('app-card-table')).toBeNull();
+    await expandAll(fixture);
+    // The graded panels leave out ungraded cards.
+    expect(Array.from<HTMLElement>(hockey().querySelectorAll('.card-player')).map((el) => el.textContent!.trim())).toEqual(['Mario Lemieux']);
   });
 
   it('toggles the sidenav from the hamburger button', () => {

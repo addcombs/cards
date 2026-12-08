@@ -6,25 +6,32 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { Card, CardService, CardUpdate, CONDITIONS } from '../cards/card.service';
+import { Card, CardService, CardUpdate, CONDITIONS } from './card.service';
 
 const required = [Validators.required, Validators.pattern(/\S/)];
 
+/** The card to edit, or null to add one of `sport` (empty to choose). */
+export interface UngradedCardEditData {
+  card: Card | null;
+  sport: string;
+}
+
 /**
- * An admin's dialog for adding an ungraded card (no data) or editing or deleting one; it closes once the
+ * An admin's dialog for adding an ungraded card or editing or deleting one; it closes once the
  * API has made the change.
  */
 @Component({
   selector: 'app-ungraded-card-edit',
   imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatSelectModule],
   templateUrl: './ungraded-card-edit.html',
-  styleUrl: '../cards/card-edit.scss',
+  styleUrl: './card-edit.scss',
 })
 export class UngradedCardEditComponent implements OnInit {
   protected readonly sports = ['Baseball', 'Basketball', 'Football', 'Hockey'];
   protected readonly conditions = CONDITIONS;
   protected readonly cards = inject(CardService);
-  protected readonly card = inject<Card | null>(MAT_DIALOG_DATA);
+  private readonly data = inject<UngradedCardEditData>(MAT_DIALOG_DATA);
+  protected readonly card = this.data.card;
   private readonly dialogRef = inject(MatDialogRef<UngradedCardEditComponent>);
   /** Whether Delete was pressed once and now asks to be confirmed. */
   protected readonly confirmingDelete = signal(false);
@@ -55,6 +62,8 @@ export class UngradedCardEditComponent implements OnInit {
         variety: variety ?? '', condition: condition ?? '', ebayUrl: ebayUrl ?? '', notes: notes ?? '',
         hasPhotos: photoId !== null,
       });
+    } else if (this.data.sport) {
+      this.form.controls.sport.setValue(this.data.sport);
     }
     this.initialValues = JSON.stringify(this.normalizedValues());
     this.cards.clearSaveError();

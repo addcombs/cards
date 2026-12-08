@@ -1,14 +1,14 @@
 @if (cards.state() === 'loading' || cards.state() === 'idle') {
-  <p class="ungraded-message" aria-live="polite">Loading ungraded cards...</p>
+  <p class="table-message" aria-live="polite">Loading cards...</p>
 } @else if (cards.state() === 'error') {
-  <p class="ungraded-error" role="alert">{{ cards.error() }}</p>
+  <p class="table-error" role="alert">{{ cards.error() }}</p>
   <button mat-button type="button" (click)="cards.load()">Try again</button>
 } @else {
-  <div class="ungraded-filters" role="search" aria-label="Filter ungraded cards">
-    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ungraded-search">
+  <div class="table-filters" role="search" aria-label="Filter cards">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="table-search">
       <mat-label>Search</mat-label>
       <mat-icon matIconPrefix aria-hidden="true">search</mat-icon>
-      <input #search matInput type="search" placeholder="Player, set, number, notes..."
+      <input #search matInput type="search" placeholder="Player, set, number, cert, notes..."
         [value]="filters().search" (input)="setFilter('search', search.value)">
     </mat-form-field>
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -18,6 +18,14 @@
         @for (sport of sports; track sport) {
           <mat-option [value]="sport">{{ sport }}</mat-option>
         }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Graded</mat-label>
+      <mat-select [value]="filters().graded" (valueChange)="setFilter('graded', $event)">
+        <mat-option value="">Graded or not</mat-option>
+        <mat-option value="graded">Graded</mat-option>
+        <mat-option value="ungraded">Ungraded</mat-option>
       </mat-select>
     </mat-form-field>
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -37,11 +45,11 @@
         <mat-option value="unlisted">Not listed</mat-option>
       </mat-select>
     </mat-form-field>
-    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ungraded-year">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="table-year">
       <mat-label>Year from</mat-label>
       <input #yearFrom matInput type="number" min="1800" max="2100" [value]="filters().yearFrom ?? ''" (input)="setYear('yearFrom', yearFrom)">
     </mat-form-field>
-    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ungraded-year">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="table-year">
       <mat-label>Year to</mat-label>
       <input #yearTo matInput type="number" min="1800" max="2100" [value]="filters().yearTo ?? ''" (input)="setYear('yearTo', yearTo)">
     </mat-form-field>
@@ -49,17 +57,18 @@
       <mat-icon>filter_alt_off</mat-icon>Clear filters
     </button>
     @if (auth.isAdmin()) {
-      <span class="ungraded-spacer"></span>
-      <button mat-flat-button type="button" class="ungraded-add" (click)="edit(null)">
-        <mat-icon>add</mat-icon>Add card
+      <span class="table-spacer"></span>
+      <button mat-flat-button type="button" class="table-add" (click)="add()">
+        <mat-icon>add</mat-icon>Add ungraded card
       </button>
     }
   </div>
 
-  <p class="ungraded-summary" aria-live="polite">
+  <p class="table-summary" aria-live="polite">
     @let shown = filtered().length;
-    @if (filtering()) {
-      Showing {{ shown }} of {{ ungraded().length }} {{ ungraded().length === 1 ? 'card' : 'cards' }}
+    @let all = cards.cards().length;
+    @if (filtering() || filters().sport) {
+      Showing {{ shown }} of {{ all }} {{ all === 1 ? 'card' : 'cards' }}
     } @else {
       {{ shown }} {{ shown === 1 ? 'card' : 'cards' }}
     }
@@ -69,21 +78,19 @@
     }
   </p>
 
-  @if (ungraded().length === 0) {
-    <p class="ungraded-message">No ungraded cards yet.@if (auth.isAdmin()) { Use Add card to add one.}</p>
-  } @else if (shown === 0) {
-    <p class="ungraded-message">No cards match these filters.</p>
+  @if (shown === 0) {
+    <p class="table-message">No cards match these filters.</p>
   } @else {
-    <div class="ungraded-table-scroll" tabindex="0" role="region" aria-label="Ungraded cards table, scrolls sideways">
-      <table mat-table class="ungraded-table" [dataSource]="filtered()" [trackBy]="trackById"
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Cards table, scrolls sideways">
+      <table mat-table class="card-table" [dataSource]="filtered()" [trackBy]="trackById"
         matSort [matSortActive]="sort().active" [matSortDirection]="sort().direction" (matSortChange)="sort.set($event)">
-        <caption class="cdk-visually-hidden">Ungraded cards; select a column header to sort by it.</caption>
+        <caption class="cdk-visually-hidden">Cards; select a column header to sort by it.</caption>
 
         <ng-container matColumnDef="photo">
           <th mat-header-cell *matHeaderCellDef><span class="cdk-visually-hidden">Photo</span></th>
           <td mat-cell *matCellDef="let card">
             @if (withPhotos(card); as photographed) {
-              <button type="button" class="ungraded-thumb" matTooltip="Zoom"
+              <button type="button" class="table-thumb" matTooltip="Zoom"
                 [attr.aria-label]="'Zoom ' + card.player + ', ' + cardTitle(card)" (click)="zoom(photographed)">
                 <img [src]="cardPhotoUrl(photographed, 'front')" alt="" loading="lazy" />
               </button>
@@ -92,7 +99,7 @@
         </ng-container>
         <ng-container matColumnDef="player">
           <th mat-header-cell *matHeaderCellDef mat-sort-header>Player</th>
-          <td mat-cell *matCellDef="let card" class="ungraded-player">{{ card.player }}</td>
+          <td mat-cell *matCellDef="let card" class="table-player">{{ card.player }}</td>
         </ng-container>
         <ng-container matColumnDef="sport">
           <th mat-header-cell *matHeaderCellDef mat-sort-header>Sport</th>
@@ -114,27 +121,43 @@
           <th mat-header-cell *matHeaderCellDef mat-sort-header>Variety</th>
           <td mat-cell *matCellDef="let card">{{ card.variety }}</td>
         </ng-container>
+        <ng-container matColumnDef="grade">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Grade</th>
+          <td mat-cell *matCellDef="let card">
+            @if (card.graded) {
+              @if (card.certNumber) {
+                <a class="table-link" [href]="psaCertUrl(card.certNumber)" target="_blank" rel="noopener" matTooltip="View on PSA">
+                  PSA {{ card.grade ?? '' }}<span class="cdk-visually-hidden">, cert {{ card.certNumber }} (opens in a new tab)</span>
+                </a>
+              } @else {
+                PSA {{ card.grade ?? '' }}
+              }
+            } @else {
+              <span class="table-muted">Ungraded</span>
+            }
+          </td>
+        </ng-container>
         <ng-container matColumnDef="condition">
           <th mat-header-cell *matHeaderCellDef mat-sort-header>Condition</th>
           <td mat-cell *matCellDef="let card">{{ card.condition }}</td>
         </ng-container>
         <ng-container matColumnDef="quantity">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header arrowPosition="before" class="ungraded-number">Qty</th>
-          <td mat-cell *matCellDef="let card" class="ungraded-number">{{ card.quantity }}</td>
+          <th mat-header-cell *matHeaderCellDef mat-sort-header arrowPosition="before" class="table-number">Qty</th>
+          <td mat-cell *matCellDef="let card" class="table-number">{{ card.quantity }}</td>
         </ng-container>
         <ng-container matColumnDef="value">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header arrowPosition="before" class="ungraded-number">Value each</th>
-          <td mat-cell *matCellDef="let card" class="ungraded-number">{{ card.value === null ? '' : (card.value | currency: 'USD') }}</td>
+          <th mat-header-cell *matHeaderCellDef mat-sort-header arrowPosition="before" class="table-number">Value each</th>
+          <td mat-cell *matCellDef="let card" class="table-number">{{ card.value === null ? '' : (card.value | currency: 'USD') }}</td>
         </ng-container>
         <ng-container matColumnDef="total">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header arrowPosition="before" class="ungraded-number">Total</th>
-          <td mat-cell *matCellDef="let card" class="ungraded-number">{{ card.value === null ? '' : (card.value * card.quantity | currency: 'USD') }}</td>
+          <th mat-header-cell *matHeaderCellDef mat-sort-header arrowPosition="before" class="table-number">Total</th>
+          <td mat-cell *matCellDef="let card" class="table-number">{{ card.value === null ? '' : (card.value * card.quantity | currency: 'USD') }}</td>
         </ng-container>
         <ng-container matColumnDef="ebay">
           <th mat-header-cell *matHeaderCellDef>eBay</th>
           <td mat-cell *matCellDef="let card">
             @if (card.ebayUrl) {
-              <a class="ungraded-ebay" [href]="card.ebayUrl" target="_blank" rel="noopener">
+              <a class="table-link" [href]="card.ebayUrl" target="_blank" rel="noopener">
                 Listing<mat-icon inline aria-hidden="true">open_in_new</mat-icon>
                 <span class="cdk-visually-hidden"> for {{ card.player }}, {{ cardTitle(card) }} (opens in a new tab)</span>
               </a>
@@ -143,7 +166,7 @@
         </ng-container>
         <ng-container matColumnDef="notes">
           <th mat-header-cell *matHeaderCellDef>Notes</th>
-          <td mat-cell *matCellDef="let card" class="ungraded-notes" [appFullTextTooltip]="card.notes ?? ''">{{ card.notes }}</td>
+          <td mat-cell *matCellDef="let card" class="table-notes" [appFullTextTooltip]="card.notes ?? ''">{{ card.notes }}</td>
         </ng-container>
         <ng-container matColumnDef="actions">
           <th mat-header-cell *matHeaderCellDef><span class="cdk-visually-hidden">Actions</span></th>

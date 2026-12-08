@@ -65,27 +65,35 @@
         <mat-icon>close</mat-icon>
       </button>
     </mat-toolbar>
-    <mat-nav-list>
+    <mat-nav-list class="sport-nav">
       @for (sport of sports; track sport.label; let i = $index) {
-        <a
-          mat-list-item
-          href="#"
-          [activated]="selectedSport() === i"
-          (click)="$event.preventDefault(); showSport(i)"
-        >
-          <mat-icon matListItemIcon>{{ sport.icon }}</mat-icon>
-          <span matListItemTitle>{{ sport.label }}</span>
-        </a>
+        <!-- Each sport heads its own menu: its graded cards as they show on the slabs, or all its cards in a table. -->
+        <div class="sport-nav-group" role="group" [attr.aria-labelledby]="'sport-nav-' + i">
+          <h3 matSubheader class="sport-nav-heading" [id]="'sport-nav-' + i">
+            <mat-icon aria-hidden="true">{{ sport.icon }}</mat-icon>{{ sport.label }}
+          </h3>
+          <a
+            mat-list-item
+            href="#"
+            class="sport-nav-item"
+            [activated]="selectedSport() === i && view() === 'graded'"
+            (click)="$event.preventDefault(); showSport(i, 'graded')"
+          >
+            <mat-icon matListItemIcon>workspace_premium</mat-icon>
+            <span matListItemTitle>Graded cards</span>
+          </a>
+          <a
+            mat-list-item
+            href="#"
+            class="sport-nav-item"
+            [activated]="selectedSport() === i && view() === 'all'"
+            (click)="$event.preventDefault(); showSport(i, 'all')"
+          >
+            <mat-icon matListItemIcon>table_rows</mat-icon>
+            <span matListItemTitle>All cards</span>
+          </a>
+        </div>
       }
-      <a
-        mat-list-item
-        href="#"
-        [activated]="selectedSport() === ungradedTab"
-        (click)="$event.preventDefault(); showSport(ungradedTab)"
-      >
-        <mat-icon matListItemIcon>style</mat-icon>
-        <span matListItemTitle>Ungraded</span>
-      </a>
     </mat-nav-list>
     <mat-divider />
     <mat-nav-list class="site-links" aria-label="Other sites">
@@ -111,7 +119,7 @@
       >
         <mat-icon>menu</mat-icon>
       </button>
-      <img class="app-logo" [ngSrc]="toolbarLogo()" alt="" width="48" height="48" priority />
+      <img class="app-logo" [ngSrc]="sports[selectedSport()].logo" alt="" width="48" height="48" priority />
       <span class="app-title">{{ appName }}</span>
       <span class="spacer"></span>
       <div class="brightness-control" [hidden]="!brightnessOpen()">
@@ -201,7 +209,14 @@
         @for (sport of sports; track sport.label) {
           <mat-tab [label]="sport.label">
             <section class="sport-panel" [attr.aria-label]="sport.label + ' cards'">
-              @if (cards.state() === 'loading' || cards.state() === 'idle') {
+              @if (view() === 'all') {
+                <!-- Deferred: the table, its filters and the add dialog load only once All cards is chosen. -->
+                @defer {
+                  <app-card-table [sport]="sport.label" />
+                } @loading (minimum 200ms) {
+                  <p class="sport-message" aria-live="polite">Loading cards...</p>
+                }
+              } @else if (cards.state() === 'loading' || cards.state() === 'idle') {
                 <p class="sport-message" aria-live="polite">Loading cards...</p>
               } @else if (cards.state() === 'error') {
                 <p class="auth-error" role="alert">{{ cards.error() }}</p>
@@ -322,16 +337,6 @@
             </section>
           </mat-tab>
         }
-        <mat-tab label="Ungraded">
-          <ng-template matTabContent>
-            <!-- Deferred: the table, its filters and the add/edit dialog load only once the tab is opened. -->
-            @defer {
-              <app-ungraded-cards aria-label="Ungraded cards" role="region" />
-            } @loading (minimum 200ms) {
-              <p class="sport-message" aria-live="polite">Loading ungraded cards...</p>
-            }
-          </ng-template>
-        </mat-tab>
       </mat-tab-group>
     </main>
     <footer class="app-footer">

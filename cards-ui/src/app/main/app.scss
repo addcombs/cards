@@ -42,6 +42,34 @@ mat-sidenav mat-nav-list {
   padding: 12px;
 }
 
+// Each sport's heading, with its Graded cards and All cards items indented beneath it.
+.sport-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sport-nav-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: auto;
+  margin: 0;
+  padding: 4px 8px;
+  font: var(--mat-sys-title-small);
+  color: var(--mat-sys-primary);
+
+  mat-icon {
+    font-size: 20px;
+    width: 20px;
+    height: 20px;
+  }
+}
+
+.sport-nav-item {
+  padding-left: 28px;
+}
+
 .sidenav-toolbar {
   height: 56px;
   background-color: var(--mat-sys-secondary);
