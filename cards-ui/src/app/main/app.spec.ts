@@ -503,9 +503,10 @@ describe('App', () => {
       fixture.detectChanges();
       await fixture.whenStable();
       expect(players()).toEqual(['Mario Lemieux', 'Wayne Gretzky']);
+      // The table starts filtered to the tab's sport, as its Sport filter shows once rendered.
+      expect(hockey().querySelector('app-card-table mat-select')!.textContent).toContain('Hockey');
     });
     expect(fixture.nativeElement.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim()).toBe('Hockey');
-    expect(hockey().querySelector('app-card-table mat-select')!.textContent).toContain('Hockey');
     expect(navItems[7].getAttribute('aria-current')).toBe('page');
 
     navItems[6].click();
